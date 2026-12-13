@@ -70,7 +70,10 @@ public final class TrainerScreenNetworking {
                 return;
             context.server().execute(() -> {
                 if (!context.player().hasPermissionLevel(2)) return;
-                String result = TrainerOperations.apply(context.server(), packet.action(), packet.id(), packet.value());
+                String result = switch (packet.action()) {
+                    case "npc_egg", "npc_wand" -> TrainerNpcItems.grant(context.player(), packet.action());
+                    default -> TrainerOperations.apply(context.server(), packet.action(), packet.id(), packet.value());
+                };
                 send(context.player(), false, result);
             });
         });

@@ -56,16 +56,25 @@ public final class TrainerOperations {
         return !Files.isSymbolicLink(file) && Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS);
     }
 
-    private static JsonObject read(Path file) throws Exception {
-        if (!safeFile(file) || Files.size(file) > MAX_BYTES) throw new IllegalArgumentException("Missing or oversized trainer JSON");
-        JsonObject root = JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8)).getAsJsonObject();
-        if (!root.has("team") || !root.get("team").isJsonArray() || root.getAsJsonArray("team").size() == 0)
-            throw new IllegalArgumentException("Trainer requires a nonempty team array");
-        for (var entry : root.getAsJsonArray("team")) {
-            if (!entry.isJsonObject() || !entry.getAsJsonObject().has("species")
-                    || !entry.getAsJsonObject().get("species").isJsonPrimitive()
-                    || !entry.getAsJsonObject().get("species").getAsString().isBlank())
-                throw new IllegalArgumentException("Each Pokémon needs a species");
+    /**
+     * Read a trainer without rewriting its Pokémon representation.
+     * Copying and renaming require valid JSON only; importing/exporting additionally
+     * checks for a nonempty team of JSON objects. TBCS, not this helper, owns the
+     * detailed Pokémon schema.
+     */
+    private static JsonObject read(Path file, boolean validateTeam) throws Exception {
+        if (!safeFile(file) || Files.size(file) > MAX_BYTES)
+            throw new IllegalArgumentException("Missing or oversized trainer JSON");
+        JsonObject root = JsonParser.parseString(
+            Files.readString(file, StandardCharsets.UTF_8)).getAsJsonObject();
+        if (validateTeam) {
+            if (!root.has("team") || !root.get("team").isJsonArray()
+                    || root.getAsJsonArray("team").size() == 0)
+                throw new IllegalArgumentException("Trainer requires a nonempty team array");
+            for (var entry : root.getAsJsonArray("team")) {
+                if (!entry.isJsonObject())
+                    throw new IllegalArgumentException("Trainer team entries must be JSON objects");
+            }
         }
         return root;
     }
@@ -100,7 +109,7 @@ public final class TrainerOperations {
     private static String duplicate(String original, String target) throws Exception {
         if (!validId(target) || original.equals(target)) return "Choose a different valid new trainer ID.";
         Path source = trainer(original), dest = trainer(target);
-        read(source);
+        read(source, false);
         if (Files.isSymbolicLink(dest)) return "Refusing symbolic-link destination.";
         Files.copy(source, dest); // CREATE_NEW semantics; will not overwrite.
         return "Duplicated " + original + " as " + target + ".";
@@ -108,7 +117,7 @@ public final class TrainerOperations {
 
     private static String importFile(String id) throws Exception {
         Path source = INBOX.resolve(id + ".json"), dest = trainer(id);
-        read(source);
+        read(source, true);
         if (Files.isSymbolicLink(dest)) return "Refusing symbolic-link destination.";
         Files.copy(source, dest);
         return "Imported " + id + " into the trainer library.";
@@ -124,7 +133,7 @@ public final class TrainerOperations {
 
     private static String export(MinecraftServer server, String id) throws Exception {
         Path source = trainer(id);
-        read(source);
+        read(source, true);
         Path output = worldTrainer(server, id), folder = output.getParent();
         Files.createDirectories(folder);
         if (Files.isSymbolicLink(folder) || Files.exists(output, LinkOption.NOFOLLOW_LINKS))
@@ -144,7 +153,7 @@ public final class TrainerOperations {
                 || displayName.contains("\n") || displayName.contains("\r"))
             return "Name must be 1-60 characters on one line.";
         Path library = trainer(id);
-        JsonObject root = read(library);
+        JsonObject root = read(library, false);
         root.addProperty("name", displayName.trim());
         byte[] next = root.toString().getBytes(StandardCharsets.UTF_8);
         if (next.length > MAX_BYTES) return "Trainer file too large.";
