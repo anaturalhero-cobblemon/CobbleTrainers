@@ -33,7 +33,7 @@ public final class TrainerOperations {
             if (Files.isSymbolicLink(LIBRARY) || Files.isSymbolicLink(INBOX)
                     || Files.isSymbolicLink(MANAGED)) return "Symbolic-link directories are not supported.";
             return switch (action) {
-                case "create" -> create(id);
+                case "create" -> create(id, value);
                 case "duplicate" -> duplicate(id, value);
                 case "rename" -> rename(server, id, value);
                 case "import" -> importFile(id);
@@ -70,11 +70,15 @@ public final class TrainerOperations {
         return root;
     }
 
-    private static String create(String id) throws Exception {
+    private static String create(String id, String displayName) throws Exception {
+        if (displayName == null || displayName.isBlank() || displayName.length() > 60
+                || displayName.contains("\n") || displayName.contains("\r"))
+            return "Trainer display name must be 1-60 characters on one line.";
+        displayName = displayName.trim();
         Path dest = trainer(id);
         if (Files.exists(dest, LinkOption.NOFOLLOW_LINKS)) return "Trainer already exists: " + id;
         JsonObject root = new JsonObject();
-        root.addProperty("name", id);
+        root.addProperty("name", displayName);
         root.addProperty("battleFormat", "GEN_9_SINGLES");
         JsonObject ai = new JsonObject();
         ai.addProperty("type", "rct");
