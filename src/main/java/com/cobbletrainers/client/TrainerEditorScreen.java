@@ -20,6 +20,7 @@ import java.util.List;
 public final class TrainerEditorScreen extends Screen {
     private static final int W=480,H=402;
     private final TrainerAdminScreen parent;
+    private Screen returnScreen;
     private final String id,hash,mode;
     private final JsonObject draft;
     private final List<Entry> entries=new ArrayList<>();
@@ -33,6 +34,12 @@ public final class TrainerEditorScreen extends Screen {
         this.parent=parent;this.mode=mode;this.id=id;this.hash=hash;
         this.draft=JsonParser.parseString(json).getAsJsonObject().deepCopy();
         this.tab="pokemon".equals(mode)?2:0;
+        this.returnScreen=parent;
+    }
+    TrainerEditorScreen(TrainerAdminScreen parent,String mode,String id,String json,String hash,int index,Screen back){
+        this(parent,mode,id,json,hash);
+        this.pokemonIndex=Math.max(0,Math.min(team().size()-1,index));
+        this.returnScreen=back;
     }
     private void rescale(){
         scale=Math.max(.1f,Math.min(.96f,Math.min((width-20f)/W,(height-20f)/H)));
@@ -70,7 +77,10 @@ public final class TrainerEditorScreen extends Screen {
     }
     private void field(String key,String value,int col,int row){
         int x=18+col*227,y=93+row*39;
-        TextFieldWidget f=new TextFieldWidget(textRenderer,x,y+13,212,19,Text.literal(key));
+        int fw=212;
+        if(tab==1 && col==0)fw=165;
+        if(tab==2 && (key.equals("Nature") || key.equals("Gender") || key.equals("Held item")))fw=162;
+        TextFieldWidget f=new TextFieldWidget(textRenderer,x,y+13,fw,19,Text.literal(key));
         f.setMaxLength(220);f.setText(value==null?"":value);
         addDrawableChild(f);entries.add(new Entry(key,f));
     }
@@ -157,7 +167,7 @@ public final class TrainerEditorScreen extends Screen {
             m.addProperty("species",value("Species"));
             m.addProperty("level",bounded("Level",1,100,false));
             optional(m,"nature",value("Nature"));optional(m,"ability",value("Ability"));
-            optional(m,"heldItem",value("Held item"));optional(m,"gender",value("Gender"));
+            optional(m,"heldItem",value("Held item"));optional(m,"gender",value("Gender").toUpperCase(java.util.Locale.ROOT));
             optional(m,"nickname",value("Nickname"));
             String shiny=value("Shiny (true / false)");
             if(shiny.isBlank())m.remove("shiny");
@@ -179,7 +189,7 @@ public final class TrainerEditorScreen extends Screen {
                 if(iv<0)stats("ivs").remove(key);else stats("ivs").addProperty(key,iv);
                 if(ev<0)stats("evs").remove(key);else {stats("evs").addProperty(key,ev);total+=ev;}
             }
-            if(total>510)throw new IllegalArgumentException("EV total cannot exceed 510");
+            if(total>508)throw new IllegalArgumentException("EV total cannot exceed 508");
         }
     }
     private void openSpeciesSelector(){
@@ -224,7 +234,7 @@ public final class TrainerEditorScreen extends Screen {
         }catch(Exception ex){error=ex.getMessage();}
     }
     @Override public boolean shouldPause(){return false;}
-    @Override public void close(){if(client!=null)client.setScreen(parent);}
+    @Override public void close(){if(client!=null)client.setScreen(returnScreen);}
     @Override public void resize(MinecraftClient client,int w,int h){
         try{capture();}catch(Exception ignored){}
         super.resize(client,w,h);
@@ -236,9 +246,10 @@ public final class TrainerEditorScreen extends Screen {
         c.fill(4,4,W-4,36,TrainerUiStyle.LEAF);
         c.drawText(textRenderer,Text.literal("TRAINER EDITOR: "+id).formatted(Formatting.BOLD),16,15,0xffffffff,false);
         TrainerUiStyle.button(c,textRenderer,"ESC",440,8,32,21,TrainerUiStyle.GOLD,true,x,y);
-        String[] tabs={"TRAINER DETAIL","BATTLE BAG","POKEMON","IVs / EVs"};
-        for(int i=0;i<4;i++)TrainerUiStyle.button(c,textRenderer,tabs[i],12+i*115,46,110,24,
-            i==tab?TrainerUiStyle.LIGHT_LEAF:TrainerUiStyle.BLUE,true,x,y);
+        String[] labels="pokemon".equals(mode)?new String[]{"POKEMON DETAILS","IVs / EVs"}:new String[]{"TRAINER DETAIL","BATTLE BAG"};
+        int base="pokemon".equals(mode)?2:0;
+        for(int i=0;i<2;i++)TrainerUiStyle.button(c,textRenderer,labels[i],12+i*230,46,224,24,
+            base+i==tab?TrainerUiStyle.LIGHT_LEAF:TrainerUiStyle.BLUE,true,x,y);
         for(Entry entry:entries){
             TextFieldWidget f=entry.widget();
             TrainerUiStyle.text(c,textRenderer,TrainerUiStyle.fit(textRenderer,entry.key(),214),f.getX(),f.getY()-11,TrainerUiStyle.INK);
@@ -252,7 +263,16 @@ public final class TrainerEditorScreen extends Screen {
         }
         if(tab==2)TrainerUiStyle.button(c,textRenderer,"SELECT POKEMON",365,330,99,20,
             TrainerUiStyle.BLUE,true,x,y);
-        if(tab==1)TrainerUiStyle.text(c,textRenderer,"Items must be registered TBCS/Cobblemon item IDs. Up to 5 editable slots.",16,330,TrainerUiStyle.DARK_LEAF);
+        if(tab==2){
+            TrainerUiStyle.button(c,textRenderer,"CHOOSE",185,145,45,19,TrainerUiStyle.BLUE,true,x,y);
+            TrainerUiStyle.button(c,textRenderer,"CHOOSE",410,184,45,19,TrainerUiStyle.BLUE,true,x,y);
+            TrainerUiStyle.button(c,textRenderer,"SEARCH",185,184,45,19,TrainerUiStyle.BLUE,true,x,y);
+        }
+        if(tab==1){
+            TrainerUiStyle.text(c,textRenderer,"Use SEARCH to browse items; not every item is battle-usable.",16,330,TrainerUiStyle.DARK_LEAF);
+            for(int i=0;i<5;i++)TrainerUiStyle.button(c,textRenderer,"SEARCH",185,106+i*39,45,19,
+                TrainerUiStyle.BLUE,true,x,y);
+        }
         if(tab==0)TrainerUiStyle.text(c,textRenderer,"Existing AI settings not shown here are preserved.",16,330,TrainerUiStyle.DARK_LEAF);
         if(!error.isBlank())TrainerUiStyle.text(c,textRenderer,TrainerUiStyle.fit(textRenderer,error,448),16,357,0xffaf3434);
         TrainerUiStyle.button(c,textRenderer,"SAVE",16,374,214,21,TrainerUiStyle.LIGHT_LEAF,true,x,y);
@@ -265,7 +285,31 @@ public final class TrainerEditorScreen extends Screen {
         if(button==0){
             rescale();double x=(mx-offX)/scale,y=(my-offY)/scale;
             if(TrainerUiStyle.hovered(x,y,440,8,32,21)){close();return true;}
-            for(int i=0;i<4;i++)if(TrainerUiStyle.hovered(x,y,12+i*115,46,110,24)){changeTab(i);return true;}
+            for(int i=0;i<2;i++)if(TrainerUiStyle.hovered(x,y,12+i*230,46,224,24)){
+                changeTab(("pokemon".equals(mode)?2:0)+i);return true;
+            }
+            if(tab==2 && TrainerUiStyle.hovered(x,y,185,145,45,19)){
+                if(client!=null)client.setScreen(new TrainerChoiceSelector(this,"Nature",TrainerChoiceSelector.NATURES,
+                    chosen->{for(Entry entry:entries)if(entry.key().equals("Nature"))entry.widget().setText(chosen);}));
+                return true;
+            }
+            if(tab==2 && TrainerUiStyle.hovered(x,y,185,184,45,19)){
+                if(client!=null)client.setScreen(new TrainerItemSelector(this,
+                    chosen->{for(Entry entry:entries)if(entry.key().equals("Held item"))entry.widget().setText(chosen);}));
+                return true;
+            }
+            if(tab==2 && TrainerUiStyle.hovered(x,y,410,184,45,19)){
+                if(client!=null)client.setScreen(new TrainerChoiceSelector(this,"Gender",java.util.List.of("MALE","FEMALE","GENDERLESS"),
+                    chosen->{for(Entry entry:entries)if(entry.key().equals("Gender"))entry.widget().setText(chosen);}));
+                return true;
+            }
+            if(tab==1)for(int i=0;i<5;i++)if(TrainerUiStyle.hovered(x,y,185,106+i*39,45,19)){
+                final int slot=i;
+                if(client!=null)client.setScreen(new TrainerItemSelector(this,chosen->{
+                    for(Entry entry:entries)if(entry.key().equals("Item "+(slot+1)))entry.widget().setText(chosen);
+                }));
+                return true;
+            }
             if(tab>=2 && TrainerUiStyle.hovered(x,y,15,330,26,20)){changePokemon(-1);return true;}
             if(tab>=2 && TrainerUiStyle.hovered(x,y,143,330,26,20)){changePokemon(1);return true;}
             if(tab>=2 && TrainerUiStyle.hovered(x,y,180,330,86,20)){addPokemon();return true;}

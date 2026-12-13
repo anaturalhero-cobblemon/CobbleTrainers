@@ -15,7 +15,9 @@ public final class TrainerClient implements ClientModInitializer {
         ClientPlayNetworking.registerGlobalReceiver(TrainerScreenNetworking.EditorData.ID,
             (packet, context) -> context.client().execute(() -> {
                 if(context.client().currentScreen instanceof TrainerAdminScreen parent)
-                    context.client().setScreen(new TrainerEditorScreen(parent,packet.mode(),packet.id(),packet.json(),packet.hash()));
+                    context.client().setScreen("pokemon".equals(packet.mode())
+                        ? new TrainerTeamOverviewScreen(parent,packet.id(),packet.json(),packet.hash())
+                        : new TrainerEditorScreen(parent,packet.mode(),packet.id(),packet.json(),packet.hash()));
             }));
         ClientPlayNetworking.registerGlobalReceiver(TrainerScreenNetworking.ScreenData.ID,(packet,context)->{
             ScreenSnapshot snapshot;

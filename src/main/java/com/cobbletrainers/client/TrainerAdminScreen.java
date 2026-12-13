@@ -135,13 +135,21 @@ public final class TrainerAdminScreen extends Screen {
             TrainerInfo t=trainers().get(i);
             if(i==selected)c.fill(9,y-2,W-9,y+14,TrainerUiStyle.GOLD);
             TrainerUiStyle.text(c,textRenderer,i==selected?"▶":" ",12,y,TrainerUiStyle.INK);
-            TrainerUiStyle.text(c,textRenderer,TrainerUiStyle.fit(textRenderer,t.name(),255),28,y,TrainerUiStyle.INK);
-            TrainerUiStyle.text(c,textRenderer,t.species().size()+" Pokemon",342,y,TrainerUiStyle.DARK_LEAF);
+            TrainerUiStyle.text(c,textRenderer,TrainerUiStyle.fit(textRenderer,t.name(),220),28,y,TrainerUiStyle.INK);
+            TrainerUiStyle.text(c,textRenderer,t.species().size()+" Pokemon",298,y,TrainerUiStyle.DARK_LEAF);
+            if(t.exported())TrainerUiStyle.text(c,textRenderer,"Exported",401,y,TrainerUiStyle.DARK_LEAF);
+        }
+        int maxScroll=Math.max(0,trainers().size()-ROWS);
+        if(maxScroll>0){
+            c.fill(W-13,82,W-10,170,0xffb7c8b3);
+            int thumb=Math.max(12,88*ROWS/trainers().size());
+            int pos=82+(88-thumb)*scroll/maxScroll;
+            c.fill(W-13,pos,W-10,pos+thumb,TrainerUiStyle.DARK_LEAF);
         }
         int end=Math.min(trainers().size(),scroll+ROWS);
         String range=trainers().isEmpty()?"0 / 0":(scroll+1)+"-"+end+" / "+trainers().size();
         TrainerUiStyle.text(c,textRenderer,range,12,175,TrainerUiStyle.INK);
-        TrainerUiStyle.text(c,textRenderer,"R: Refresh",W-79,175,TrainerUiStyle.INK);
+        TrainerUiStyle.text(c,textRenderer,"R: Refresh | Exported, may still need to be Registered",101,175,TrainerUiStyle.INK);
 
         TrainerUiStyle.panel(c,7,188,W-14,225,TrainerUiStyle.INK,TrainerUiStyle.BLUE_BORDER,TrainerUiStyle.BLUE);
         TrainerInfo t=selection();
@@ -210,8 +218,18 @@ public final class TrainerAdminScreen extends Screen {
             if(i>=0&&i<trainers().size())selected=i;
             return true;
         }
-        if(x>=W-90&&y>=169&&y<=187){refresh();return true;}
+        if(x>=101&&y>=169&&y<=187){refresh();return true;}
         return super.mouseClicked(mouseX,mouseY,button);
+    }
+    @Override public boolean mouseScrolled(double mx,double my,double horizontalAmount,double verticalAmount){
+        updateScale();
+        double x=(mx-offsetX)/scale,y=(my-offsetY)/scale;
+        if(x>=9 && x<W-9 && y>=76 && y<187 && !trainers().isEmpty()){
+            int max=Math.max(0,trainers().size()-ROWS);
+            scroll=Math.max(0,Math.min(max,scroll-(int)Math.signum(verticalAmount)));
+            return true;
+        }
+        return super.mouseScrolled(mx,my,horizontalAmount,verticalAmount);
     }
     @Override public boolean keyPressed(int keyCode,int scanCode,int modifiers){
         if(keyCode==GLFW.GLFW_KEY_R){refresh();return true;}
