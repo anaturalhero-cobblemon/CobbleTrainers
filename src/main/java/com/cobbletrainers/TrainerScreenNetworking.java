@@ -51,12 +51,101 @@ public final class TrainerScreenNetworking {
         @Override public Id<? extends CustomPayload> getId() { return ID; }
     }
 
+    /** Full trainer JSON is sent only to an OP's client. No user-controlled paths. */
+    public record EditorRequest(String mode, String id) implements CustomPayload {
+        public static final Id<EditorRequest> ID = new Id<>(Identifier.of("cobbletrainers", "editor_request"));
+        public static final PacketCodec<RegistryByteBuf, EditorRequest> CODEC = PacketCodec.tuple(
+            PacketCodecs.STRING, EditorRequest::mode, PacketCodecs.STRING, EditorRequest::id, EditorRequest::new);
+        @Override public Id<? extends CustomPayload> getId(){return ID;}
+    }
+    public record EditorData(String mode, String id, String json, String hash) implements CustomPayload {
+        public static final Id<EditorData> ID = new Id<>(Identifier.of("cobbletrainers", "editor_data"));
+        public static final PacketCodec<RegistryByteBuf, EditorData> CODEC = PacketCodec.tuple(
+            PacketCodecs.STRING, EditorData::mode, PacketCodecs.STRING, EditorData::id,
+            PacketCodecs.STRING, EditorData::json, PacketCodecs.STRING, EditorData::hash, EditorData::new);
+        @Override public Id<? extends CustomPayload> getId(){return ID;}
+    }
+    public record EditorSave(String id, String json, String hash) implements CustomPayload {
+        public static final Id<EditorSave> ID = new Id<>(Identifier.of("cobbletrainers", "editor_save"));
+        public static final PacketCodec<RegistryByteBuf, EditorSave> CODEC = PacketCodec.tuple(
+            PacketCodecs.STRING, EditorSave::id, PacketCodecs.STRING, EditorSave::json,
+            PacketCodecs.STRING, EditorSave::hash, EditorSave::new);
+        @Override public Id<? extends CustomPayload> getId(){return ID;}
+    }
+
+    public record SpeciesRequest(boolean refresh) implements CustomPayload {
+        public static final Id<SpeciesRequest> ID = new Id<>(Identifier.of("cobbletrainers", "species_request"));
+        public static final PacketCodec<RegistryByteBuf, SpeciesRequest> CODEC = PacketCodec.tuple(
+            PacketCodecs.BOOL, SpeciesRequest::refresh, SpeciesRequest::new);
+        @Override public Id<? extends CustomPayload> getId() { return ID; }
+    }
+    public record SpeciesBatch(String json) implements CustomPayload {
+        public static final Id<SpeciesBatch> ID = new Id<>(Identifier.of("cobbletrainers", "species_batch"));
+        public static final PacketCodec<RegistryByteBuf, SpeciesBatch> CODEC = PacketCodec.tuple(
+            PacketCodecs.STRING, SpeciesBatch::json, SpeciesBatch::new);
+        @Override public Id<? extends CustomPayload> getId() { return ID; }
+    }
+    public record SpeciesBatchBody(String transfer, int index, int count,
+                                  List<TrainerSpeciesCatalog.Species> entries, String error) { }
+
     public record TrainerInfo(String id, String name, String format, String ai,
                               List<String> species, List<Integer> levels) { }
     public record ScreenSnapshot(boolean open, List<TrainerInfo> trainers, String message) { }
 
     public static void register() {
+        PayloadTypeRegistry.playC2S().register(SpeciesRequest.ID, SpeciesRequest.CODEC);
+        PayloadTypeRegistry.playS2C().register(SpeciesBatch.ID, SpeciesBatch.CODEC);
+        ServerPlayNetworking.registerGlobalReceiver(SpeciesRequest.ID, (packet, context) -> {
+            context.server().execute(() -> {
+                if (!context.player().hasPermissionLevel(2)) return;
+                // Each request gets its own transfer token; the client never publishes partial catalogs.
+                String transfer = java.util.UUID.randomUUID().toString();
+                try {
+                    List<TrainerSpeciesCatalog.Species> entries = TrainerSpeciesCatalog.collect();
+                    // Batches keep the packets well below the networking string limit.
+                    int batchSize=40;
+                    int count=Math.max(1,(entries.size()+batchSize-1)/batchSize);
+                    if (count>1000) throw new IllegalStateException("Species catalog is unusually large");
+                    for (int i=0;i<count;i++) {
+                        var chunk=entries.subList(i*batchSize,Math.min(entries.size(),(i+1)*batchSize));
+                        String json=GSON.toJson(new SpeciesBatchBody(transfer,i,count,chunk,""));
+                        ServerPlayNetworking.send(context.player(),new SpeciesBatch(json));
+                    }
+                } catch (Exception ex) {
+                    CobbleTrainers.LOGGER.warn("Could not load Cobblemon species",ex);
+                    ServerPlayNetworking.send(context.player(),new SpeciesBatch(GSON.toJson(
+                        new SpeciesBatchBody(transfer,0,1,List.of(),"Species registry unavailable: "+ex.getClass().getSimpleName()))));
+                }
+            });
+        });
         PayloadTypeRegistry.playS2C().register(ScreenData.ID, ScreenData.CODEC);
+        PayloadTypeRegistry.playS2C().register(EditorData.ID, EditorData.CODEC);
+        PayloadTypeRegistry.playC2S().register(EditorRequest.ID, EditorRequest.CODEC);
+        PayloadTypeRegistry.playC2S().register(EditorSave.ID, EditorSave.CODEC);
+        ServerPlayNetworking.registerGlobalReceiver(EditorRequest.ID, (packet, context) -> {
+            context.server().execute(() -> {
+                if(!context.player().hasPermissionLevel(2)) return;
+                if(!"detail".equals(packet.mode()) && !"pokemon".equals(packet.mode())) return;
+                try {
+                    TrainerOperations.EditorDocument doc=TrainerOperations.editorDocument(packet.id());
+                    if(doc.json().getBytes(StandardCharsets.UTF_8).length>24000){
+                        send(context.player(),false,"Trainer JSON exceeds editor packet limit (24 KB).");return;
+                    }
+                    ServerPlayNetworking.send(context.player(),new EditorData(packet.mode(),packet.id(),doc.json(),doc.hash()));
+                }catch(Exception ex){
+                    CobbleTrainers.LOGGER.warn("Cannot open trainer editor",ex);
+                    send(context.player(),false,"Could not open trainer editor: "+ex.getMessage());
+                }
+            });
+        });
+        ServerPlayNetworking.registerGlobalReceiver(EditorSave.ID, (packet, context) -> {
+            if(packet.id().length()>64 || packet.json().length()>24000 || packet.hash().length()>128)return;
+            context.server().execute(() -> {
+                if(!context.player().hasPermissionLevel(2))return;
+                String result=TrainerOperations.saveEdited(context.server(),packet.id(),packet.json(),packet.hash());
+                send(context.player(),false,result);
+            });
+        });
         PayloadTypeRegistry.playC2S().register(ScreenRequest.ID, ScreenRequest.CODEC);
         PayloadTypeRegistry.playC2S().register(ScreenAction.ID, ScreenAction.CODEC);
         ServerPlayNetworking.registerGlobalReceiver(ScreenRequest.ID, (packet, context) -> {

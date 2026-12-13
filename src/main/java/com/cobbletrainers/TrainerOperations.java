@@ -203,4 +203,83 @@ public final class TrainerOperations {
             }
         } finally { Files.deleteIfExists(temp); }
     }
+
+    /** Editor data is capped to avoid oversized Minecraft custom packets. */
+    public record EditorDocument(String json,String hash) { }
+    public static EditorDocument editorDocument(String id) throws Exception {
+        if(!validId(id))throw new IllegalArgumentException("Invalid ID");
+        Path file=trainer(id);
+        read(file,false);
+        byte[] bytes=Files.readAllBytes(file);
+        if(bytes.length>24000)throw new IllegalArgumentException("File exceeds 24 KB editor limit");
+        return new EditorDocument(new String(bytes,StandardCharsets.UTF_8),digest(bytes));
+    }
+    /** Save an OP-authored editor document while protecting external file changes. */
+    public static String saveEdited(MinecraftServer server,String id,String json,String expectedHash) {
+        if(!validId(id))return "Invalid trainer ID.";
+        if(json==null||json.getBytes(StandardCharsets.UTF_8).length>24000)return "Editor payload too large.";
+        try {
+            Path library=trainer(id);
+            if(!safeFile(library))return "Trainer file missing or unsafe.";
+            byte[] before=Files.readAllBytes(library);
+            if(!digest(before).equals(expectedHash))return "Trainer changed since editor opened. Save cancelled; reopen editor.";
+            JsonObject root=JsonParser.parseString(json).getAsJsonObject();
+            // Validate editable fields and refuse edits without a team.
+            if(!root.has("name")||!root.get("name").isJsonPrimitive()||root.get("name").getAsString().isBlank()
+              ||root.get("name").getAsString().length()>60)return "Trainer name must be 1-60 characters.";
+            if(!root.has("team")||!root.get("team").isJsonArray()
+              ||root.getAsJsonArray("team").size()<1||root.getAsJsonArray("team").size()>6)return "Team size must be 1-6.";
+            JsonObject beforeRoot=JsonParser.parseString(new String(before,StandardCharsets.UTF_8)).getAsJsonObject();
+            boolean teamChanged=!beforeRoot.has("team") || !root.get("team").equals(beforeRoot.get("team"));
+            for(var element:root.getAsJsonArray("team")) {
+                if(!element.isJsonObject())return "Invalid Pokemon entry.";
+                if(!teamChanged)continue;
+                JsonObject mon=element.getAsJsonObject();
+                if(!mon.has("species")||!mon.get("species").isJsonPrimitive()
+                   ||mon.get("species").getAsString().isBlank())return "Each Pokemon needs a species.";
+                if(mon.has("level") && (mon.get("level").getAsInt()<1||mon.get("level").getAsInt()>100))return "Levels must be 1-100.";
+                for(String key:new String[]{"ivs","evs"})if(mon.has(key)&&mon.get(key).isJsonObject()){
+                    int sum=0;
+                    for(var stat:mon.getAsJsonObject(key).entrySet()) {
+                        int n=stat.getValue().getAsInt();sum+=n;
+                        if(n<0||n>(key.equals("ivs")?31:252))return "Invalid "+key+" value.";
+                    }
+                    if(key.equals("evs") && sum>510)return "EV total cannot exceed 510.";
+                }
+            }
+            if(root.has("bag")&&root.get("bag").isJsonArray())for(var e:root.getAsJsonArray("bag")){
+                if(!e.isJsonObject())return "Invalid bag entry.";
+                JsonObject item=e.getAsJsonObject();
+                if(!item.has("item")||!item.has("quantity")||item.get("quantity").getAsInt()<1
+                    ||item.get("quantity").getAsInt()>64)return "Invalid trainer bag entry.";
+            }
+            byte[] next=root.toString().getBytes(StandardCharsets.UTF_8);
+            Path marker=MANAGED.resolve(id+".sha256"),live=worldTrainer(server,id);
+            boolean managed=safeFile(marker);
+            if(Files.exists(marker,LinkOption.NOFOLLOW_LINKS)&&!managed)return "Unsafe tracking marker.";
+            if(managed) {
+                if(!safeFile(live))return "Managed world copy missing. Save cancelled.";
+                if(!Files.readString(marker,StandardCharsets.UTF_8).trim().equals(digest(Files.readAllBytes(live))))
+                    return "World copy changed externally. Save cancelled.";
+            }
+            Path backup=library.resolveSibling(id+".json.bak");
+            Files.write(backup,before);
+            byte[] liveBefore=null;
+            if(managed){liveBefore=Files.readAllBytes(live);Files.write(live.resolveSibling(id+".json.cbtr.bak"),liveBefore);}
+            try {
+                if(managed)writeAtomic(live,next);
+                writeAtomic(library,next);
+                if(managed)writeAtomic(marker,digest(next).getBytes(StandardCharsets.UTF_8));
+            }catch(Exception ex){
+                if(managed)try{writeAtomic(live,liveBefore);}catch(Exception e){CobbleTrainers.LOGGER.error("World rollback failed",e);}
+                try{writeAtomic(library,before);}catch(Exception e){CobbleTrainers.LOGGER.error("Library rollback failed",e);}
+                throw ex;
+            }
+            return managed?"Saved library + managed TBCS JSON. Click RELOAD TRAINER.":"Saved library only. Unmanaged world JSON unchanged.";
+        }catch(Exception ex){
+            CobbleTrainers.LOGGER.error("Trainer editor save failed for {}",id,ex);
+            return "Save failed: "+ex.getClass().getSimpleName()+". Check server log.";
+        }
+    }
+
 }
