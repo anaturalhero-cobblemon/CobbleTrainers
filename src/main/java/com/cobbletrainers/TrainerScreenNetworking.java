@@ -74,6 +74,16 @@ public final class TrainerScreenNetworking {
         @Override public Id<? extends CustomPayload> getId(){return ID;}
     }
 
+    public record EditorSaveResult(String id,boolean success,String hash,String message) implements CustomPayload {
+        public static final Id<EditorSaveResult> ID = new Id<>(Identifier.of("cobbletrainers", "editor_save_result"));
+        public static final PacketCodec<RegistryByteBuf, EditorSaveResult> CODEC = PacketCodec.tuple(
+            PacketCodecs.STRING, EditorSaveResult::id,
+            PacketCodecs.BOOL, EditorSaveResult::success,
+            PacketCodecs.STRING, EditorSaveResult::hash,
+            PacketCodecs.STRING, EditorSaveResult::message, EditorSaveResult::new);
+        @Override public Id<? extends CustomPayload> getId(){return ID;}
+    }
+
     public record SpeciesRequest(boolean refresh) implements CustomPayload {
         public static final Id<SpeciesRequest> ID = new Id<>(Identifier.of("cobbletrainers", "species_request"));
         public static final PacketCodec<RegistryByteBuf, SpeciesRequest> CODEC = PacketCodec.tuple(
@@ -121,6 +131,7 @@ public final class TrainerScreenNetworking {
         });
         PayloadTypeRegistry.playS2C().register(ScreenData.ID, ScreenData.CODEC);
         PayloadTypeRegistry.playS2C().register(EditorData.ID, EditorData.CODEC);
+        PayloadTypeRegistry.playS2C().register(EditorSaveResult.ID, EditorSaveResult.CODEC);
         PayloadTypeRegistry.playC2S().register(EditorRequest.ID, EditorRequest.CODEC);
         PayloadTypeRegistry.playC2S().register(EditorSave.ID, EditorSave.CODEC);
         ServerPlayNetworking.registerGlobalReceiver(EditorRequest.ID, (packet, context) -> {
@@ -144,6 +155,13 @@ public final class TrainerScreenNetworking {
             context.server().execute(() -> {
                 if(!context.player().hasPermissionLevel(2))return;
                 String result=TrainerOperations.saveEdited(context.server(),packet.id(),packet.json(),packet.hash());
+                boolean success=result.startsWith("Saved library");
+                String nextHash="";
+                if(success){
+                    try {nextHash=TrainerOperations.editorDocument(packet.id()).hash();}
+                    catch(Exception ex){success=false;result="Save completed but could not refresh revision. Reopen editor.";}
+                }
+                ServerPlayNetworking.send(context.player(),new EditorSaveResult(packet.id(),success,nextHash,result));
                 send(context.player(),false,result);
             });
         });
