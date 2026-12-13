@@ -3,9 +3,12 @@
   "id": "cobbletrainers",
   "version": "${version}",
   "name": "CobbleTrainers",
-  "description": "Custom trainer management and progression for Cobblemon.",
+  "description": "LeafGreen trainer management companion for Cobblemon.",
   "environment": "*",
-  "entrypoints": { "main": ["com.cobbletrainers.CobbleTrainers"] },
+  "entrypoints": {
+    "main": ["com.cobbletrainers.CobbleTrainers"],
+    "client": ["com.cobbletrainers.client.TrainerClient"]
+  },
   "depends": {
     "fabricloader": ">=0.16.10",
     "minecraft": "1.21.1",
