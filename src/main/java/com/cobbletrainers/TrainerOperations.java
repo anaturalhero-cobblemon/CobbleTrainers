@@ -244,7 +244,7 @@ public final class TrainerOperations {
                         int n=stat.getValue().getAsInt();sum+=n;
                         if(n<0||n>(key.equals("ivs")?31:252))return "Invalid "+key+" value.";
                     }
-                    if(key.equals("evs") && sum>510)return "EV total cannot exceed 510.";
+                    if(key.equals("evs") && sum>508)return "EV total cannot exceed 508.";
                 }
             }
             if(root.has("bag")&&root.get("bag").isJsonArray())for(var e:root.getAsJsonArray("bag")){

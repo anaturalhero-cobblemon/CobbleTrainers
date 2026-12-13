@@ -12,6 +12,7 @@ import net.minecraft.network.codec.PacketCodecs;
 import net.minecraft.network.packet.CustomPayload;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.util.Identifier;
+import net.minecraft.util.WorldSavePath;
 
 import java.io.Reader;
 import java.nio.charset.StandardCharsets;
@@ -89,7 +90,7 @@ public final class TrainerScreenNetworking {
                                   List<TrainerSpeciesCatalog.Species> entries, String error) { }
 
     public record TrainerInfo(String id, String name, String format, String ai,
-                              List<String> species, List<Integer> levels) { }
+                              List<String> species, List<Integer> levels, boolean exported) { }
     public record ScreenSnapshot(boolean open, List<TrainerInfo> trainers, String message) { }
 
     public static void register() {
@@ -218,7 +219,9 @@ public final class TrainerScreenNetworking {
                                 }
                             }
                         }
-                        entries.add(new TrainerInfo(id, name, format, ai, species, levels));
+                        Path live=player.getServer().getSavePath(WorldSavePath.ROOT).resolve("trainers").resolve(id+".json");
+                        boolean exported=!Files.isSymbolicLink(live)&&Files.isRegularFile(live, LinkOption.NOFOLLOW_LINKS);
+                        entries.add(new TrainerInfo(id, name, format, ai, species, levels, exported));
                     } catch (Exception ignored) {
                         CobbleTrainers.LOGGER.warn("Skipping unreadable trainer JSON: {}", path);
                     }
