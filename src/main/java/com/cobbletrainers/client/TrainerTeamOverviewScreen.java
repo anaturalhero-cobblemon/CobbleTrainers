@@ -12,14 +12,19 @@ import java.util.Locale;
 public final class TrainerTeamOverviewScreen extends Screen {
     private static final int W=480,H=350;
     private final TrainerAdminScreen parent;
-    private final String id,json,hash;
-    private final JsonObject draft;
+    private final String id;
+    private String json,hash;
+    private JsonObject draft;
     private int selected=0;
     private float scale,offX,offY;
     public TrainerTeamOverviewScreen(TrainerAdminScreen parent,String id,String json,String hash){
         super(Text.literal("Trainer's Pokémon"));
         this.parent=parent;this.id=id;this.json=json;this.hash=hash;
         this.draft=JsonParser.parseString(json).getAsJsonObject();
+    }
+    void acceptSaved(String newJson,String newHash){
+        this.json=newJson;this.hash=newHash;this.draft=JsonParser.parseString(newJson).getAsJsonObject();
+        selected=Math.min(selected,Math.max(0,team().size()-1));
     }
     private JsonArray team(){return draft.getAsJsonArray("team");}
     private void scale(){
@@ -64,20 +69,18 @@ public final class TrainerTeamOverviewScreen extends Screen {
                 0xffe7efe0,i==selected?TrainerUiStyle.GOLD:0xfff4f0df);
             TrainerUiStyle.text(c,textRenderer,TrainerUiStyle.fit(textRenderer,species(mon),125),px+7,py+9,TrainerUiStyle.INK);
             TrainerUiStyle.text(c,textRenderer,"Lv. "+value(mon,"level","1"),px+7,py+25,TrainerUiStyle.DARK_LEAF);
-            TrainerUiStyle.button(c,textRenderer,"SELECT",px+7,py+49,125,22,TrainerUiStyle.BLUE,true,x,y);
+            TrainerUiStyle.button(c,textRenderer,"POKEMON DETAILS",px+7,py+49,125,22,TrainerUiStyle.BLUE,true,x,y);
         }
         TrainerUiStyle.text(c,textRenderer,"Select a Pokémon, then open its details.",18,285,TrainerUiStyle.DARK_LEAF);
-        TrainerUiStyle.button(c,textRenderer,"BACK",17,315,125,24,TrainerUiStyle.GOLD,true,x,y);
-        TrainerUiStyle.button(c,textRenderer,"+ ADD",160,315,146,24,TrainerUiStyle.LIGHT_LEAF,team().size()<6,x,y);
-        TrainerUiStyle.button(c,textRenderer,"POKEMON DETAILS",323,315,140,24,TrainerUiStyle.BLUE,true,x,y);
+        TrainerUiStyle.button(c,textRenderer,"BACK",17,315,210,24,TrainerUiStyle.GOLD,true,x,y);
+        TrainerUiStyle.button(c,textRenderer,"+ ADD POKEMON",237,315,226,24,TrainerUiStyle.LIGHT_LEAF,team().size()<6,x,y);
         c.getMatrices().pop();
     }
     @Override public boolean mouseClicked(double mx,double my,int button){
         if(button!=0)return super.mouseClicked(mx,my,button);
         scale();double x=(mx-offX)/scale,y=(my-offY)/scale;
-        if(TrainerUiStyle.hovered(x,y,439,9,33,20)||TrainerUiStyle.hovered(x,y,17,315,125,24)){close();return true;}
-        if(TrainerUiStyle.hovered(x,y,160,315,146,24)&&team().size()<6){add();return true;}
-        if(TrainerUiStyle.hovered(x,y,323,315,140,24)){openSelected();return true;}
+        if(TrainerUiStyle.hovered(x,y,439,9,33,20)||TrainerUiStyle.hovered(x,y,17,315,210,24)){close();return true;}
+        if(TrainerUiStyle.hovered(x,y,237,315,226,24)&&team().size()<6){add();return true;}
         for(int i=0;i<team().size()&&i<6;i++){
             int px=20+(i%3)*150,py=76+(i/3)*91;
             if(TrainerUiStyle.hovered(x,y,px,py,139,81)){

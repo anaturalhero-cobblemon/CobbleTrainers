@@ -21,7 +21,10 @@ public final class TrainerEditorScreen extends Screen {
     private static final int W=480,H=402;
     private final TrainerAdminScreen parent;
     private Screen returnScreen;
-    private final String id,hash,mode;
+    private final String id,mode;
+    private String hash, lastSavedJson, pendingJson="";
+    private boolean saving=false, confirmBack=false;
+    private String saveMessage="";
     private final JsonObject draft;
     private final List<Entry> entries=new ArrayList<>();
     private int tab, pokemonIndex=0;
@@ -33,6 +36,7 @@ public final class TrainerEditorScreen extends Screen {
         super(Text.literal("CobbleTrainers Editor"));
         this.parent=parent;this.mode=mode;this.id=id;this.hash=hash;
         this.draft=JsonParser.parseString(json).getAsJsonObject().deepCopy();
+        this.lastSavedJson=this.draft.toString();
         this.tab="pokemon".equals(mode)?2:0;
         this.returnScreen=parent;
     }
@@ -78,8 +82,9 @@ public final class TrainerEditorScreen extends Screen {
     private void field(String key,String value,int col,int row){
         int x=18+col*227,y=93+row*39;
         int fw=212;
-        if(tab==1 && col==0)fw=165;
-        if(tab==2 && (key.equals("Nature") || key.equals("Gender") || key.equals("Held item")))fw=162;
+        
+        if(tab==2 && (key.equals("Nature") || key.equals("Gender") || key.equals("Held item") || key.equals("Ability")))fw=162;
+        if(tab==3)fw=162;
         TextFieldWidget f=new TextFieldWidget(textRenderer,x,y+13,fw,19,Text.literal(key));
         f.setMaxLength(220);f.setText(value==null?"":value);
         addDrawableChild(f);entries.add(new Entry(key,f));
@@ -96,12 +101,8 @@ public final class TrainerEditorScreen extends Screen {
             field("AI switchBias",str(aiData(),"switchBias"),0,3);
             field("AI itemBias",str(aiData(),"itemBias"),1,3);
         }else if(tab==1){
-            JsonArray bag=draft.has("bag")&&draft.get("bag").isJsonArray()?draft.getAsJsonArray("bag"):new JsonArray();
-            for(int i=0;i<5;i++){
-                JsonObject e=i<bag.size()&&bag.get(i).isJsonObject()?bag.get(i).getAsJsonObject():new JsonObject();
-                field("Item "+(i+1),str(e,"item"),0,i);
-                field("Quantity "+(i+1),str(e,"quantity"),1,i);
-            }
+            // The Bag tab opens a dedicated CobbleQuest-style search and inventory editor.
+            // Existing bag data remains in the shared JSON draft.
         }else if(tab==2){
             JsonObject m=mon();
             field("Species",str(m,"species"),0,0);
@@ -111,9 +112,16 @@ public final class TrainerEditorScreen extends Screen {
             field("Held item",str(m,"heldItem"),0,2);
             field("Gender",str(m,"gender"),1,2);
             field("Aspects (comma-separated)",joined(m,"aspects"),0,3);
-            field("Moves (comma-separated, max 4)",joined(m,"moveset"),1,3);
+
             field("Nickname",str(m,"nickname"),0,4);
             field("Shiny (true / false)",str(m,"shiny"),1,4);
+        }else if(tab==3){
+            JsonArray moves=mon().has("moveset")&&mon().get("moveset").isJsonArray()
+                ?mon().getAsJsonArray("moveset"):new JsonArray();
+            for(int i=0;i<4;i++){
+                String move=i<moves.size()&&moves.get(i).isJsonPrimitive()?moves.get(i).getAsString():"";
+                field("Move "+(i+1),move,i%2,i/2);
+            }
         }else{
             String[] keys={"hp","atk","def","spa","spd","spe"};
             for(int i=0;i<6;i++){
@@ -150,17 +158,7 @@ public final class TrainerEditorScreen extends Screen {
                 aiData().addProperty(field[1],n);
             }
         }else if(tab==1){
-            JsonArray old=draft.has("bag")&&draft.get("bag").isJsonArray()?draft.getAsJsonArray("bag"):new JsonArray();
-            JsonArray newBag=new JsonArray();
-            for(int i=0;i<5;i++){
-                String item=value("Item "+(i+1));
-                if(item.isBlank())continue;
-                int qty=bounded("Quantity "+(i+1),1,64,false);
-                JsonObject entry=i<old.size()&&old.get(i).isJsonObject()?old.get(i).getAsJsonObject().deepCopy():new JsonObject();
-                entry.addProperty("item",item);entry.addProperty("quantity",qty);newBag.add(entry);
-            }
-            for(int i=5;i<old.size();i++)newBag.add(old.get(i).deepCopy());
-            if(newBag.size()==0)draft.remove("bag");else draft.add("bag",newBag);
+            // Battle Bag is edited in the dedicated picker. No widgets to capture here.
         }else if(tab==2){
             JsonObject m=mon();
             if(value("Species").isBlank())throw new IllegalArgumentException("Species is required");
@@ -174,13 +172,20 @@ public final class TrainerEditorScreen extends Screen {
             else if(shiny.equalsIgnoreCase("true")||shiny.equalsIgnoreCase("false"))
                 m.addProperty("shiny",Boolean.parseBoolean(shiny));
             else throw new IllegalArgumentException("Shiny must be true or false");
-            for(String key:new String[]{"aspects","moveset"}){
-                String source=value(key.equals("aspects")?"Aspects (comma-separated)":"Moves (comma-separated, max 4)");
+            for(String key:new String[]{"aspects"}){
+                String source=value("Aspects (comma-separated)");
                 JsonArray a=new JsonArray();
                 for(String piece:source.split(","))if(!piece.trim().isEmpty())a.add(piece.trim());
-                if(key.equals("moveset")&&a.size()>4)throw new IllegalArgumentException("Maximum four moves");
+
                 if(a.size()==0)m.remove(key);else m.add(key,a);
             }
+        }else if(tab==3){
+            JsonArray moves=new JsonArray();
+            for(int i=0;i<4;i++){
+                String move=value("Move "+(i+1));
+                if(!move.isBlank())moves.add(move.trim().toLowerCase(java.util.Locale.ROOT).replace(' ','-'));
+            }
+            if(moves.size()==0)mon().remove("moveset"); else mon().add("moveset",moves);
         }else{
             String[] keys={"hp","atk","def","spa","spd","spe"};
             int total=0;
@@ -192,6 +197,53 @@ public final class TrainerEditorScreen extends Screen {
             if(total>508)throw new IllegalArgumentException("EV total cannot exceed 508");
         }
     }
+    private void chooseOption(String key,String kind){
+        try {
+            capture();
+            java.util.List<String> values=TrainerOptionCatalog.options(kind);
+            String initial=kind.equals("ability")?str(mon(),"ability"):value(key);
+            if(!initial.isBlank()&&!values.contains(initial)){
+                values=new java.util.ArrayList<>(values); values.add(initial);
+            }
+            if(client!=null)client.setScreen(new TrainerTextSelector(this,kind,values,chosen->{
+                if(kind.equals("ability"))mon().addProperty("ability",chosen);
+                else if(kind.equals("move")){
+                    // Find the targeted slot by key, not the active tab after reopening.
+                    int slot=Integer.parseInt(key.substring(5))-1;
+                    JsonArray old=mon().has("moveset")&&mon().get("moveset").isJsonArray()?mon().getAsJsonArray("moveset"):new JsonArray();
+                    java.util.List<String> entries=new java.util.ArrayList<>();
+                    for(int i=0;i<4;i++)entries.add(i<old.size()&&old.get(i).isJsonPrimitive()?old.get(i).getAsString():"");
+                    entries.set(slot,chosen);
+                    JsonArray next=new JsonArray();for(String v:entries)if(!v.isBlank())next.add(v);
+                    mon().add("moveset",next);
+                }
+                clearChildren();init();error="";
+            }));
+        }catch(Exception ex){error=ex.getMessage();}
+    }
+    private void openBag(){
+        try { capture();
+            if(client!=null)client.setScreen(new TrainerBagScreen(this,draft));
+        }catch(Exception ex){error=ex.getMessage();}
+    }
+    void refreshDraftControls(){clearChildren();init();}
+    void onSaveResult(boolean success,String newHash,String message){
+        saving=false;
+        if(success){
+            hash=newHash;
+            lastSavedJson=pendingJson;
+            saveMessage=draft.toString().equals(lastSavedJson)?"Saved successfully. "+message:
+                "Saved prior changes. Newer edits still need saving.";
+            error="";
+            if(returnScreen instanceof TrainerTeamOverviewScreen overview)
+                overview.acceptSaved(draft.toString(),newHash);
+        }else { error=message;saveMessage=""; }
+    }
+    private boolean hasUnsaved(){
+        try {capture();}catch(Exception ignored){return true;}
+        return !draft.toString().equals(lastSavedJson);
+    }
+    private void leave(){if(client!=null)client.setScreen(returnScreen);}
     private void openSpeciesSelector(){
         try {
             capture();
@@ -229,12 +281,13 @@ public final class TrainerEditorScreen extends Screen {
             String json=draft.toString();
             if(json.length()>24000){error="Trainer JSON is too large for editor";return;}
             if(!ClientPlayNetworking.canSend(TrainerScreenNetworking.EditorSave.ID)){error="Server does not support editor saves";return;}
+            if(saving)return;
+            saving=true;pendingJson=json;saveMessage="Saving...";error="";
             ClientPlayNetworking.send(new TrainerScreenNetworking.EditorSave(id,json,hash));
-            if(client!=null)client.setScreen(parent);
         }catch(Exception ex){error=ex.getMessage();}
     }
     @Override public boolean shouldPause(){return false;}
-    @Override public void close(){if(client!=null)client.setScreen(returnScreen);}
+    @Override public void close(){if(saving)return; if(hasUnsaved()){confirmBack=true;return;}leave();}
     @Override public void resize(MinecraftClient client,int w,int h){
         try{capture();}catch(Exception ignored){}
         super.resize(client,w,h);
@@ -246,15 +299,19 @@ public final class TrainerEditorScreen extends Screen {
         c.fill(4,4,W-4,36,TrainerUiStyle.LEAF);
         c.drawText(textRenderer,Text.literal("TRAINER EDITOR: "+id).formatted(Formatting.BOLD),16,15,0xffffffff,false);
         TrainerUiStyle.button(c,textRenderer,"ESC",440,8,32,21,TrainerUiStyle.GOLD,true,x,y);
-        String[] labels="pokemon".equals(mode)?new String[]{"POKEMON DETAILS","IVs / EVs"}:new String[]{"TRAINER DETAIL","BATTLE BAG"};
+        String[] labels="pokemon".equals(mode)?new String[]{"POKEMON DETAILS","MOVESET","IVs / EVs"}:new String[]{"TRAINER DETAIL","BATTLE BAG"};
         int base="pokemon".equals(mode)?2:0;
-        for(int i=0;i<2;i++)TrainerUiStyle.button(c,textRenderer,labels[i],12+i*230,46,224,24,
-            base+i==tab?TrainerUiStyle.LIGHT_LEAF:TrainerUiStyle.BLUE,true,x,y);
+        for(int i=0;i<labels.length;i++){
+            int bx="pokemon".equals(mode)?12+i*154:12+i*230;
+            int bw="pokemon".equals(mode)?148:224;
+            TrainerUiStyle.button(c,textRenderer,labels[i],bx,46,bw,24,
+                base+i==tab?TrainerUiStyle.LIGHT_LEAF:TrainerUiStyle.BLUE,true,x,y);
+        }
         for(Entry entry:entries){
             TextFieldWidget f=entry.widget();
             TrainerUiStyle.text(c,textRenderer,TrainerUiStyle.fit(textRenderer,entry.key(),214),f.getX(),f.getY()-11,TrainerUiStyle.INK);
         }
-        if(tab==2||tab==3){
+        if(tab>=2){
             TrainerUiStyle.button(c,textRenderer,"<",15,330,26,20,TrainerUiStyle.BLUE,pokemonIndex>0,x,y);
             TrainerUiStyle.text(c,textRenderer,"Pokemon "+(pokemonIndex+1)+" / "+team().size(),52,336,TrainerUiStyle.INK);
             TrainerUiStyle.button(c,textRenderer,">",143,330,26,20,TrainerUiStyle.BLUE,pokemonIndex<team().size()-1,x,y);
@@ -265,50 +322,92 @@ public final class TrainerEditorScreen extends Screen {
             TrainerUiStyle.BLUE,true,x,y);
         if(tab==2){
             TrainerUiStyle.button(c,textRenderer,"CHOOSE",185,145,45,19,TrainerUiStyle.BLUE,true,x,y);
+            TrainerUiStyle.button(c,textRenderer,"SEARCH",410,145,45,19,TrainerUiStyle.BLUE,true,x,y);
             TrainerUiStyle.button(c,textRenderer,"CHOOSE",410,184,45,19,TrainerUiStyle.BLUE,true,x,y);
             TrainerUiStyle.button(c,textRenderer,"SEARCH",185,184,45,19,TrainerUiStyle.BLUE,true,x,y);
         }
         if(tab==1){
-            TrainerUiStyle.text(c,textRenderer,"Use SEARCH to browse items; not every item is battle-usable.",16,330,TrainerUiStyle.DARK_LEAF);
-            for(int i=0;i<5;i++)TrainerUiStyle.button(c,textRenderer,"SEARCH",185,106+i*39,45,19,
-                TrainerUiStyle.BLUE,true,x,y);
+            TrainerUiStyle.text(c,textRenderer,"Manage item quantities in a searchable two-column list.",22,118,TrainerUiStyle.DARK_LEAF);
+            TrainerUiStyle.button(c,textRenderer,"OPEN BATTLE BAG",120,170,240,28,TrainerUiStyle.LIGHT_LEAF,true,x,y);
+        }
+        if(tab==3)for(int i=0;i<4;i++){
+            int bx=185+(i%2)*227,by=106+(i/2)*39;
+            TrainerUiStyle.button(c,textRenderer,"SEARCH",bx,by,45,19,TrainerUiStyle.BLUE,true,x,y);
+        }
+        if(tab==4){
+            int ev=0; boolean invalid=false;
+            for(String k:new String[]{"hp","atk","def","spa","spd","spe"}){
+                try {String v=value("EV "+k); if(!v.isBlank())ev+=Integer.parseInt(v);}
+                catch(Exception ex){invalid=true;}
+            }
+            TrainerUiStyle.text(c,textRenderer,"EVs used: "+ev+" / 508 | Remaining: "+Math.max(0,508-ev),18,326,
+                invalid||ev>508?0xffba3434:TrainerUiStyle.DARK_LEAF);
+            c.fill(18,342,462,349,0xffb0b0a7);
+            c.fill(18,342,18+(int)(444*Math.max(0,Math.min(508,ev))/508.0),349,
+                ev>508?0xffba3434:TrainerUiStyle.LIGHT_LEAF);
         }
         if(tab==0)TrainerUiStyle.text(c,textRenderer,"Existing AI settings not shown here are preserved.",16,330,TrainerUiStyle.DARK_LEAF);
         if(!error.isBlank())TrainerUiStyle.text(c,textRenderer,TrainerUiStyle.fit(textRenderer,error,448),16,357,0xffaf3434);
+        else if(!saveMessage.isBlank())TrainerUiStyle.text(c,textRenderer,TrainerUiStyle.fit(textRenderer,saveMessage,448),16,357,TrainerUiStyle.DARK_LEAF);
+        else TrainerUiStyle.text(c,textRenderer,"Save progress before entering another window.",16,357,TrainerUiStyle.DARK_LEAF);
         TrainerUiStyle.button(c,textRenderer,"SAVE",16,374,214,21,TrainerUiStyle.LIGHT_LEAF,true,x,y);
-        TrainerUiStyle.button(c,textRenderer,"CANCEL",250,374,214,21,TrainerUiStyle.GOLD,true,x,y);
+        TrainerUiStyle.button(c,textRenderer,"BACK",250,374,214,21,TrainerUiStyle.GOLD,true,x,y);
         // Render controls manually, avoiding Minecraft's default blur background.
         for(Entry entry:entries)entry.widget().render(c,(int)x,(int)y,delta);
+        if(confirmBack){
+            c.fill(0,0,W,H,0x99000000);
+            TrainerUiStyle.panel(c,75,142,330,114,TrainerUiStyle.DARK_LEAF,TrainerUiStyle.LIGHT_LEAF,TrainerUiStyle.CREAM);
+            TrainerUiStyle.text(c,textRenderer,"UNSAVED CHANGES",96,164,TrainerUiStyle.INK);
+            TrainerUiStyle.text(c,textRenderer,"Discard edits and go back?",96,183,TrainerUiStyle.INK);
+            TrainerUiStyle.button(c,textRenderer,"DISCARD",94,217,125,23,TrainerUiStyle.GOLD,true,x,y);
+            TrainerUiStyle.button(c,textRenderer,"KEEP EDITING",244,217,143,23,TrainerUiStyle.LIGHT_LEAF,true,x,y);
+        }
         c.getMatrices().pop();
     }
     @Override public boolean mouseClicked(double mx,double my,int button){
         if(button==0){
             rescale();double x=(mx-offX)/scale,y=(my-offY)/scale;
-            if(TrainerUiStyle.hovered(x,y,440,8,32,21)){close();return true;}
-            for(int i=0;i<2;i++)if(TrainerUiStyle.hovered(x,y,12+i*230,46,224,24)){
-                changeTab(("pokemon".equals(mode)?2:0)+i);return true;
-            }
-            if(tab==2 && TrainerUiStyle.hovered(x,y,185,145,45,19)){
-                if(client!=null)client.setScreen(new TrainerChoiceSelector(this,"Nature",TrainerChoiceSelector.NATURES,
-                    chosen->{for(Entry entry:entries)if(entry.key().equals("Nature"))entry.widget().setText(chosen);}));
+            if(confirmBack){
+                if(TrainerUiStyle.hovered(x,y,94,217,125,23)){confirmBack=false;leave();return true;}
+                if(TrainerUiStyle.hovered(x,y,244,217,143,23)){confirmBack=false;return true;}
                 return true;
             }
+            if(TrainerUiStyle.hovered(x,y,440,8,32,21)){close();return true;}
+            int numTabs="pokemon".equals(mode)?3:2;
+            for(int i=0;i<numTabs;i++){
+                int bx="pokemon".equals(mode)?12+i*154:12+i*230;
+                int bw="pokemon".equals(mode)?148:224;
+                if(TrainerUiStyle.hovered(x,y,bx,46,bw,24)){
+                    changeTab(("pokemon".equals(mode)?2:0)+i);return true;
+                }
+            }
+            if(tab==2 && TrainerUiStyle.hovered(x,y,185,145,45,19)){
+                try{capture();if(client!=null)client.setScreen(new TrainerChoiceSelector(this,"Nature",TrainerChoiceSelector.NATURES,
+                    chosen->{mon().addProperty("nature",chosen);clearChildren();init();}));}
+                catch(Exception ex){error=ex.getMessage();}
+                return true;
+            }
+            if(tab==2 && TrainerUiStyle.hovered(x,y,410,145,45,19)){
+                chooseOption("Ability","ability");return true;
+            }
             if(tab==2 && TrainerUiStyle.hovered(x,y,185,184,45,19)){
-                if(client!=null)client.setScreen(new TrainerItemSelector(this,
-                    chosen->{for(Entry entry:entries)if(entry.key().equals("Held item"))entry.widget().setText(chosen);}));
+                try{capture();if(client!=null)client.setScreen(new TrainerItemSelector(this,
+                    chosen->{mon().addProperty("heldItem",chosen);clearChildren();init();}));}
+                catch(Exception ex){error=ex.getMessage();}
                 return true;
             }
             if(tab==2 && TrainerUiStyle.hovered(x,y,410,184,45,19)){
-                if(client!=null)client.setScreen(new TrainerChoiceSelector(this,"Gender",java.util.List.of("MALE","FEMALE","GENDERLESS"),
-                    chosen->{for(Entry entry:entries)if(entry.key().equals("Gender"))entry.widget().setText(chosen);}));
+                try{capture();if(client!=null)client.setScreen(new TrainerChoiceSelector(this,"Gender",java.util.List.of("MALE","FEMALE","GENDERLESS"),
+                    chosen->{mon().addProperty("gender",chosen);clearChildren();init();}));}
+                catch(Exception ex){error=ex.getMessage();}
                 return true;
             }
-            if(tab==1)for(int i=0;i<5;i++)if(TrainerUiStyle.hovered(x,y,185,106+i*39,45,19)){
-                final int slot=i;
-                if(client!=null)client.setScreen(new TrainerItemSelector(this,chosen->{
-                    for(Entry entry:entries)if(entry.key().equals("Item "+(slot+1)))entry.widget().setText(chosen);
-                }));
-                return true;
+            if(tab==1&&TrainerUiStyle.hovered(x,y,120,170,240,28)){openBag();return true;}
+            if(tab==3)for(int i=0;i<4;i++){
+                int bx=185+(i%2)*227,by=106+(i/2)*39;
+                if(TrainerUiStyle.hovered(x,y,bx,by,45,19)){
+                    chooseOption("Move "+(i+1),"move");return true;
+                }
             }
             if(tab>=2 && TrainerUiStyle.hovered(x,y,15,330,26,20)){changePokemon(-1);return true;}
             if(tab>=2 && TrainerUiStyle.hovered(x,y,143,330,26,20)){changePokemon(1);return true;}

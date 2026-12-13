@@ -12,6 +12,11 @@ public final class TrainerClient implements ClientModInitializer {
         net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.DISCONNECT.register(
             (handler, client) -> TrainerSpeciesClient.reset());
 
+        ClientPlayNetworking.registerGlobalReceiver(TrainerScreenNetworking.EditorSaveResult.ID,
+            (packet,context)->context.client().execute(()->{
+                if(context.client().currentScreen instanceof TrainerEditorScreen editor)
+                    editor.onSaveResult(packet.success(),packet.hash(),packet.message());
+            }));
         ClientPlayNetworking.registerGlobalReceiver(TrainerScreenNetworking.EditorData.ID,
             (packet, context) -> context.client().execute(() -> {
                 if(context.client().currentScreen instanceof TrainerAdminScreen parent)
