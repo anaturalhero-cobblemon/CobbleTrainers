@@ -1,7 +1,15 @@
 # CobbleTrainers
-Phase 1 foundation for Minecraft 1.21.1, Fabric and Java 21.
 
-Build using GitHub Actions or Gradle 8.12.1: `gradle clean build`.
-Install the resulting JAR on the server and run `/cobbletrainers` as an operator. The server creates `config/cobbletrainers/trainers/`.
+Fabric 1.21.1 / Java 21. Standalone server-side trainer administration companion project.
 
-Trainer editing, TBCS integration, rewards and GUI are not implemented yet. No CobbleQuest dependency. The foundation does not require a client installation.
+## Phase 2A: Read-only trainer JSON staging library
+
+- Install the built JAR on the server in place of the Phase 1 JAR.
+- The mod creates `config/cobbletrainers/trainers/`.
+- Put a **copy** of an existing TBCS JSON such as `nncopy.json` inside that directory.
+- As an OP: `/cobbletrainers trainers list`
+- As an OP: `/cobbletrainers trainers inspect nncopy` (omit `.json`).
+
+Inspection checks JSON syntax, a root object, a `team` array and nonempty `species` values. It **does not** verify the complete RCT/TBCS schema, reload trainers, modify NPCs, or write to the live TBCS trainer folder. The trainer library is a safe staging area until Phase 2B import/export is tested.
+
+Build using GitHub Actions or Gradle 8.12.1: `gradle clean build`. No dependency on CobbleQuest.
