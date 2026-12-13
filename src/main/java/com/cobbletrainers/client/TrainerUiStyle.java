@@ -31,8 +31,8 @@ final class TrainerUiStyle {
     }
     static void button(DrawContext c, TextRenderer font, String label,
                        int x, int y, int w, int h, int fill, boolean enabled) {
-        panel(c, x, y, w, h, enabled ? INK : 0xff999c98,
-            enabled ? 0xffe9f4e7 : 0xffe8e8e8, enabled ? fill : DISABLED);
+        panel(c, x, y, w, h, enabled ? brighten(fill, 0.65f) : 0xff999c98,
+            enabled ? brighten(fill, 1.15f) : 0xffe8e8e8, enabled ? fill : DISABLED);
         String shown = fit(font, label, w-8);
         text(c, font, shown, x+(w-font.getWidth(shown))/2, y+(h-8)/2,
             enabled ? INK : 0xff858585);

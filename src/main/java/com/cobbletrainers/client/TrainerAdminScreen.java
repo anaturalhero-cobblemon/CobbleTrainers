@@ -14,8 +14,8 @@ import java.util.Locale;
 
 /** Main LeafGreen trainer library. All file changes are validated on the server. */
 public final class TrainerAdminScreen extends Screen {
-    private static final int W=420, H=540;
-    private static final int LIST_Y=83, ROW_H=17, ROWS=7;
+    private static final int W=480, H=460;
+    private static final int LIST_Y=83, ROW_H=17, ROWS=6;
     private ScreenSnapshot snapshot;
     private int selected=0,scroll=0;
     private float scale,offsetX,offsetY;
@@ -68,6 +68,16 @@ public final class TrainerAdminScreen extends Screen {
         if(t!=null&&ClientPlayNetworking.canSend(TrainerScreenNetworking.ScreenAction.ID))
             ClientPlayNetworking.send(new TrainerScreenNetworking.ScreenAction("export",t.id(),""));
     }
+    private void reloadSelected() {
+        TrainerInfo t=selection();
+        if(t!=null&&ClientPlayNetworking.canSend(TrainerScreenNetworking.ScreenAction.ID))
+            ClientPlayNetworking.send(new TrainerScreenNetworking.ScreenAction("reload_trainer",t.id(),""));
+    }
+    private void registerSelected() {
+        TrainerInfo t=selection();
+        if(t!=null&&client!=null)
+            client.setScreen(new TrainerRegisterScreen(this,t.id()));
+    }
     @Override public boolean shouldPause(){return false;}
     private static String speciesName(String raw){
         String name=raw==null?"Unknown":raw;
@@ -76,104 +86,125 @@ public final class TrainerAdminScreen extends Screen {
         if(!name.isEmpty())name=name.substring(0,1).toUpperCase(Locale.ROOT)+name.substring(1);
         return name;
     }
+    // Exact 16-row Pokeball geometry from CobbleQuest QuestAdminScreen.
     private void pixelBall(DrawContext c,int x,int y){
-        int dark=TrainerUiStyle.INK,red=0xffe85e4d;
-        c.fill(x+5,y,x+13,y+2,dark);c.fill(x+2,y+2,x+16,y+4,dark);
-        c.fill(x,y+5,x+18,y+13,dark);c.fill(x+2,y+14,x+16,y+16,dark);
-        c.fill(x+5,y+16,x+13,y+18,dark);c.fill(x+4,y+3,x+14,y+8,red);
-        c.fill(x+2,y+8,x+16,y+10,dark);c.fill(x+4,y+11,x+14,y+15,0xffffffff);
-        c.fill(x+7,y+7,x+11,y+12,dark);c.fill(x+8,y+8,x+10,y+11,0xffffffff);
+        int[] inset={5,3,2,1,1,0,0,0,0,0,0,1,1,2,3,5};
+        for(int row=0;row<16;row++){
+            int left=inset[row];
+            c.fill(x+left,y+row,x+16-left,y+row+1,TrainerUiStyle.INK);
+            if(row>0&&row<15){
+                int color=row<7?0xffe85e4d:row>8?0xffffffff:TrainerUiStyle.INK;
+                c.fill(x+left+1,y+row,x+15-left,y+row+1,color);
+            }
+        }
+        c.fill(x+5,y+5,x+11,y+11,TrainerUiStyle.INK);
+        c.fill(x+6,y+6,x+10,y+10,0xffffffff);
     }
+    // All coordinates below are in the 480x460 reference space.
+    // Four-item row uses identical 5px horizontal and vertical gaps.
     @Override public void render(DrawContext c,int mouseX,int mouseY,float delta){
         updateScale();
         double mx=(mouseX-offsetX)/scale,my=(mouseY-offsetY)/scale;
-        c.getMatrices().push();c.getMatrices().translate(offsetX,offsetY,0);
+        c.getMatrices().push();
+        c.getMatrices().translate(offsetX,offsetY,0);
         c.getMatrices().scale(scale,scale,1);
+
         TrainerUiStyle.panel(c,0,0,W,H,TrainerUiStyle.DARK_LEAF,TrainerUiStyle.LIGHT_LEAF,TrainerUiStyle.CREAM);
-        c.fill(4,4,416,33,TrainerUiStyle.LEAF);
-        for(int y=5;y<33;y+=6)c.fill(4,y,416,y+2,0xff63b365);
-        pixelBall(c,9,10);
+        c.fill(4,4,W-4,33,TrainerUiStyle.LEAF);
+        for(int y=5;y<33;y+=6)c.fill(4,y,W-4,y+2,0xff63b365);
+        pixelBall(c,11,11);
         c.drawText(textRenderer,Text.literal("TRAINER ADMINISTRATION").formatted(Formatting.BOLD),34,15,0xffffffff,false);
-        TrainerUiStyle.button(c,textRenderer,"ESC",380,8,32,19,TrainerUiStyle.GOLD,true,mx,my);
-        // Header controls have padding clear of the library panel border.
-        TrainerUiStyle.panel(c,9,39,402,33,TrainerUiStyle.DARK_LEAF,TrainerUiStyle.LIGHT_LEAF,0xffc7eab1);
+        TrainerUiStyle.button(c,textRenderer,"ESC",W-40,8,32,19,TrainerUiStyle.GOLD,true,mx,my);
+
+        TrainerUiStyle.panel(c,9,39,W-18,33,TrainerUiStyle.DARK_LEAF,TrainerUiStyle.LIGHT_LEAF,0xffc7eab1);
         TrainerUiStyle.text(c,textRenderer,"TRAINER LIBRARY",18,51,TrainerUiStyle.INK);
         String count=trainers().size()+" TRAINERS";
-        TrainerUiStyle.text(c,textRenderer,count,230-textRenderer.getWidth(count),51,TrainerUiStyle.INK);
-        TrainerUiStyle.button(c,textRenderer,"DUPLICATE",239,45,78,21,
+        TrainerUiStyle.text(c,textRenderer,count,289-textRenderer.getWidth(count),51,TrainerUiStyle.INK);
+        TrainerUiStyle.button(c,textRenderer,"DUPLICATE",301,45,77,21,
             selection()==null?TrainerUiStyle.DISABLED:TrainerUiStyle.BLUE,selection()!=null,mx,my);
-        TrainerUiStyle.button(c,textRenderer,"+ CREATE",324,45,79,21,TrainerUiStyle.LIGHT_LEAF,true,mx,my);
-        c.fill(9,76,411,218,TrainerUiStyle.CREAM);
-        for(int row=0;row<ROWS && row+scroll<trainers().size();row++){
+        TrainerUiStyle.button(c,textRenderer,"+ CREATE",385,45,77,21,TrainerUiStyle.LIGHT_LEAF,true,mx,my);
+
+        c.fill(9,76,W-9,200,TrainerUiStyle.CREAM);
+        for(int row=0;row<ROWS&&row+scroll<trainers().size();row++){
             int i=row+scroll,y=LIST_Y+row*ROW_H;
             TrainerInfo t=trainers().get(i);
-            if(i==selected)c.fill(9,y-2,411,y+14,TrainerUiStyle.GOLD);
+            if(i==selected)c.fill(9,y-2,W-9,y+14,TrainerUiStyle.GOLD);
             TrainerUiStyle.text(c,textRenderer,i==selected?"▶":" ",12,y,TrainerUiStyle.INK);
-            TrainerUiStyle.text(c,textRenderer,TrainerUiStyle.fit(textRenderer,t.name(),210),28,y,TrainerUiStyle.INK);
-            TrainerUiStyle.text(c,textRenderer,t.species().size()+" Pokemon",276,y,TrainerUiStyle.DARK_LEAF);
+            TrainerUiStyle.text(c,textRenderer,TrainerUiStyle.fit(textRenderer,t.name(),255),28,y,TrainerUiStyle.INK);
+            TrainerUiStyle.text(c,textRenderer,t.species().size()+" Pokemon",342,y,TrainerUiStyle.DARK_LEAF);
         }
         int end=Math.min(trainers().size(),scroll+ROWS);
         String range=trainers().isEmpty()?"0 / 0":(scroll+1)+"-"+end+" / "+trainers().size();
-        TrainerUiStyle.text(c,textRenderer,range,12,223,TrainerUiStyle.INK);
-        TrainerUiStyle.text(c,textRenderer,"R: Refresh",343,223,TrainerUiStyle.INK);
-        TrainerUiStyle.panel(c,7,237,406,296,TrainerUiStyle.INK,TrainerUiStyle.BLUE_BORDER,TrainerUiStyle.BLUE);
+        TrainerUiStyle.text(c,textRenderer,range,12,205,TrainerUiStyle.INK);
+        TrainerUiStyle.text(c,textRenderer,"R: Refresh",W-79,205,TrainerUiStyle.INK);
+
+        TrainerUiStyle.panel(c,7,218,W-14,234,TrainerUiStyle.INK,TrainerUiStyle.BLUE_BORDER,TrainerUiStyle.BLUE);
         TrainerInfo t=selection();
         if(t==null){
-            TrainerUiStyle.text(c,textRenderer,"No trainers in library.",17,251,TrainerUiStyle.INK);
+            TrainerUiStyle.text(c,textRenderer,"No trainers in library.",17,230,TrainerUiStyle.INK);
         }else{
-            c.drawText(textRenderer,Text.literal(TrainerUiStyle.fit(textRenderer,t.name(),370)).formatted(Formatting.BOLD),17,247,0xffffffff,false);
+            c.drawText(textRenderer,Text.literal(TrainerUiStyle.fit(textRenderer,t.name(),430))
+                .formatted(Formatting.BOLD),17,227,0xffffffff,false);
             TrainerUiStyle.text(c,textRenderer,TrainerUiStyle.fit(textRenderer,
-                "ID: "+t.id()+" | "+t.format()+" | AI: "+t.ai(),375),17,260,TrainerUiStyle.INK);
-            TrainerUiStyle.panel(c,15,274,390,124,TrainerUiStyle.BLUE_BORDER,0xffd8edf3,TrainerUiStyle.CREAM);
-            TrainerUiStyle.text(c,textRenderer,"TRAINER'S POKEMON ("+t.species().size()+")",22,281,TrainerUiStyle.INK);
+                "ID: "+t.id()+" | "+t.format()+" | AI: "+t.ai(),435),17,241,TrainerUiStyle.INK);
+            // One unified surface for fixed team or future weighted pool.
+            TrainerUiStyle.panel(c,15,255,W-30,101,TrainerUiStyle.BLUE_BORDER,0xffd8edf3,TrainerUiStyle.CREAM);
+            TrainerUiStyle.text(c,textRenderer,"TRAINER'S POKEMON ("+t.species().size()+")",22,261,TrainerUiStyle.INK);
             for(int i=0;i<Math.min(6,t.species().size());i++){
-                int col=i%3,row=i/3,x=22+col*127,y=299+row*40;
-                TrainerUiStyle.panel(c,x,y,120,35,0xffadbaaa,0xffe9eee4,0xfff4f0df);
-                TrainerUiStyle.text(c,textRenderer,TrainerUiStyle.fit(textRenderer,speciesName(t.species().get(i)),112),x+4,y+6,TrainerUiStyle.INK);
+                int col=i%3,row=i/3,x=22+col*145,y=276+row*35;
+                TrainerUiStyle.panel(c,x,y,136,30,0xffadbaaa,0xffe9eee4,0xfff4f0df);
+                TrainerUiStyle.text(c,textRenderer,TrainerUiStyle.fit(textRenderer,speciesName(t.species().get(i)),128),x+4,y+4,TrainerUiStyle.INK);
                 int level=t.levels()!=null&&i<t.levels().size()?t.levels().get(i):1;
-                TrainerUiStyle.text(c,textRenderer,"Lv. "+level,x+4,y+19,TrainerUiStyle.DARK_LEAF);
+                TrainerUiStyle.text(c,textRenderer,"Lv. "+level,x+4,y+16,TrainerUiStyle.DARK_LEAF);
             }
-            TrainerUiStyle.text(c,textRenderer,"Fixed team preview | Weighted pool editing coming next",22,382,TrainerUiStyle.DARK_LEAF);
         }
-        // Three aligned action rows with compact 5px spacing.
-        final int bx=15,bw=124;
-        TrainerUiStyle.button(c,textRenderer,"TRAINER DETAIL",bx,404,bw,24,TrainerUiStyle.BLUE,t!=null,mx,my);
-        TrainerUiStyle.button(c,textRenderer,"EDIT POKEMON",bx+133,404,bw,24,TrainerUiStyle.DISABLED,false,mx,my);
-        TrainerUiStyle.button(c,textRenderer,"REWARDS",bx+266,404,bw,24,TrainerUiStyle.DISABLED,false,mx,my);
 
-        // Loading existing world trainers is intentionally disabled until it has safe import logic.
-        TrainerUiStyle.button(c,textRenderer,"LOAD EXISTING TRAINER",15,433,189,24,
+        // Three equal action rows, every gap 5 logical pixels.
+        final int rowH=22;
+        TrainerUiStyle.button(c,textRenderer,"TRAINER DETAIL",15,365,146,rowH,
+            TrainerUiStyle.BLUE,t!=null,mx,my);
+        TrainerUiStyle.button(c,textRenderer,"EDIT POKEMON",166,365,146,rowH,
             TrainerUiStyle.DISABLED,false,mx,my);
-        TrainerUiStyle.button(c,textRenderer,"EXPORT TO TBCS",216,433,189,24,
+        TrainerUiStyle.button(c,textRenderer,"REWARDS",317,365,148,rowH,
+            TrainerUiStyle.DISABLED,false,mx,my);
+
+        TrainerUiStyle.button(c,textRenderer,"LOAD TRAINER",15,392,109,rowH,
+            TrainerUiStyle.DISABLED,false,mx,my);
+        TrainerUiStyle.button(c,textRenderer,"EXPORT TRAINER",129,392,109,rowH,
             TrainerUiStyle.GOLD,t!=null,mx,my);
+        TrainerUiStyle.button(c,textRenderer,"REGISTER TRAINER",243,392,109,rowH,
+            TrainerUiStyle.LIGHT_LEAF,t!=null,mx,my);
+        TrainerUiStyle.button(c,textRenderer,"RELOAD TRAINER",357,392,108,rowH,
+            TrainerUiStyle.BLUE,t!=null,mx,my);
 
-        // Two compact Easy NPC tools share the left half; Delete stays at bottom-right.
-        TrainerUiStyle.button(c,textRenderer,"HUMANOID EGG",15,462,90,24,
+        TrainerUiStyle.button(c,textRenderer,"HUMANOID EGG",15,419,146,rowH,
             TrainerUiStyle.LIGHT_LEAF,true,mx,my);
-        TrainerUiStyle.button(c,textRenderer,"EASY NPC WAND",114,462,90,24,
+        TrainerUiStyle.button(c,textRenderer,"EASY NPC WAND",166,419,146,rowH,
             TrainerUiStyle.LIGHT_LEAF,true,mx,my);
-        TrainerUiStyle.button(c,textRenderer,"DELETE TRAINER",216,462,189,24,
+        TrainerUiStyle.button(c,textRenderer,"DELETE TRAINER",317,419,148,rowH,
             TrainerUiStyle.DISABLED,false,mx,my);
-        TrainerUiStyle.text(c,textRenderer,TrainerUiStyle.fit(textRenderer,snapshot.message(),375),17,516,TrainerUiStyle.DARK_LEAF);
+        TrainerUiStyle.text(c,textRenderer,TrainerUiStyle.fit(textRenderer,snapshot.message(),440),17,442,TrainerUiStyle.DARK_LEAF);
         c.getMatrices().pop();
     }
     @Override public boolean mouseClicked(double mouseX,double mouseY,int button){
         if(button!=0)return super.mouseClicked(mouseX,mouseY,button);
         updateScale();
         double x=(mouseX-offsetX)/scale,y=(mouseY-offsetY)/scale;
-        if(TrainerUiStyle.hovered(x,y,380,8,32,19)){close();return true;}
-        if(TrainerUiStyle.hovered(x,y,239,45,78,21)){openForm("duplicate");return true;}
-        if(TrainerUiStyle.hovered(x,y,324,45,79,21)){openForm("create");return true;}
-        if(TrainerUiStyle.hovered(x,y,15,404,124,24)){openForm("rename");return true;}
-        if(TrainerUiStyle.hovered(x,y,216,433,189,24)){exportSelected();return true;}
-        if(TrainerUiStyle.hovered(x,y,15,462,90,24)){grantNpcItem("npc_egg");return true;}
-        if(TrainerUiStyle.hovered(x,y,114,462,90,24)){grantNpcItem("npc_wand");return true;}
-        if(x>=9&&x<411&&y>=LIST_Y-2&&y<LIST_Y+ROWS*ROW_H){
+        if(TrainerUiStyle.hovered(x,y,W-40,8,32,19)){close();return true;}
+        if(TrainerUiStyle.hovered(x,y,301,45,77,21)){openForm("duplicate");return true;}
+        if(TrainerUiStyle.hovered(x,y,385,45,77,21)){openForm("create");return true;}
+        if(TrainerUiStyle.hovered(x,y,15,365,146,22)){openForm("rename");return true;}
+        if(TrainerUiStyle.hovered(x,y,129,392,109,22)){exportSelected();return true;}
+        if(TrainerUiStyle.hovered(x,y,243,392,109,22)){registerSelected();return true;}
+        if(TrainerUiStyle.hovered(x,y,357,392,108,22)){reloadSelected();return true;}
+        if(TrainerUiStyle.hovered(x,y,15,419,146,22)){grantNpcItem("npc_egg");return true;}
+        if(TrainerUiStyle.hovered(x,y,166,419,146,22)){grantNpcItem("npc_wand");return true;}
+        if(x>=9&&x<W-9&&y>=LIST_Y-2&&y<LIST_Y+ROWS*ROW_H){
             int i=scroll+(int)((y-(LIST_Y-2))/ROW_H);
             if(i>=0&&i<trainers().size())selected=i;
             return true;
         }
-        if(x>=335&&y>=217&&y<=237){refresh();return true;}
+        if(x>=W-90&&y>=199&&y<=217){refresh();return true;}
         return super.mouseClicked(mouseX,mouseY,button);
     }
     @Override public boolean keyPressed(int keyCode,int scanCode,int modifiers){
