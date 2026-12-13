@@ -41,29 +41,54 @@ public final class TrainerScreenNetworking {
         @Override public Id<? extends CustomPayload> getId() { return ID; }
     }
 
+
+    public record ScreenAction(String action, String id, String value) implements CustomPayload {
+        public static final Id<ScreenAction> ID = new Id<>(Identifier.of("cobbletrainers", "screen_action"));
+        public static final PacketCodec<RegistryByteBuf, ScreenAction> CODEC =
+            PacketCodec.tuple(PacketCodecs.STRING, ScreenAction::action,
+                PacketCodecs.STRING, ScreenAction::id,
+                PacketCodecs.STRING, ScreenAction::value, ScreenAction::new);
+        @Override public Id<? extends CustomPayload> getId() { return ID; }
+    }
+
     public record TrainerInfo(String id, String name, String format, String ai,
-                              List<String> species) { }
+                              List<String> species, List<Integer> levels) { }
     public record ScreenSnapshot(boolean open, List<TrainerInfo> trainers, String message) { }
 
     public static void register() {
         PayloadTypeRegistry.playS2C().register(ScreenData.ID, ScreenData.CODEC);
         PayloadTypeRegistry.playC2S().register(ScreenRequest.ID, ScreenRequest.CODEC);
+        PayloadTypeRegistry.playC2S().register(ScreenAction.ID, ScreenAction.CODEC);
         ServerPlayNetworking.registerGlobalReceiver(ScreenRequest.ID, (packet, context) -> {
             if (!"refresh".equals(packet.action())) return;
             context.server().execute(() -> {
                 if (context.player().hasPermissionLevel(2)) send(context.player(), false);
             });
         });
+        ServerPlayNetworking.registerGlobalReceiver(ScreenAction.ID, (packet, context) -> {
+            if (packet.action().length() > 24 || packet.id().length() > 64 || packet.value().length() > 90)
+                return;
+            context.server().execute(() -> {
+                if (!context.player().hasPermissionLevel(2)) return;
+                String result = TrainerOperations.apply(context.server(), packet.action(), packet.id(), packet.value());
+                send(context.player(), false, result);
+            });
+        });
     }
 
+        
     public static void send(ServerPlayerEntity player, boolean open) {
+        send(player, open, "Trainer library refreshed.");
+    }
+
+    public static void send(ServerPlayerEntity player, boolean open, String message) {
         if (!ServerPlayNetworking.canSend(player, ScreenData.ID)) {
             player.sendMessage(net.minecraft.text.Text.literal(
                 "CobbleTrainers GUI requires the client-side mod."), false);
             return;
         }
         List<TrainerInfo> entries = new ArrayList<>();
-        String message = "Trainer library refreshed.";
+        String status = message;
         Path folder = CobbleTrainers.CONFIG_DIR.resolve("trainers");
         try {
             Files.createDirectories(folder);
@@ -83,14 +108,23 @@ public final class TrainerScreenNetworking {
                         if (json.has("ai") && json.get("ai").isJsonObject())
                             ai = safeString(json.getAsJsonObject("ai"), "type", "Unknown");
                         List<String> species = new ArrayList<>();
+                        List<Integer> levels = new ArrayList<>();
                         if (json.has("team") && json.get("team").isJsonArray()) {
                             JsonArray team = json.getAsJsonArray("team");
                             for (int i = 0; i < Math.min(6, team.size()); i++) {
-                                if (team.get(i).isJsonObject())
-                                    species.add(safeString(team.get(i).getAsJsonObject(), "species", "Unknown"));
+                                if (team.get(i).isJsonObject()) {
+                                    JsonObject pokemon = team.get(i).getAsJsonObject();
+                                    species.add(safeString(pokemon, "species", "Unknown"));
+                                    int level = 1;
+                                    try {
+                                        if (pokemon.has("level") && pokemon.get("level").isJsonPrimitive())
+                                            level = pokemon.get("level").getAsInt();
+                                    } catch (Exception ignored) { }
+                                    levels.add(Math.max(1, Math.min(100, level)));
+                                }
                             }
                         }
-                        entries.add(new TrainerInfo(id, name, format, ai, species));
+                        entries.add(new TrainerInfo(id, name, format, ai, species, levels));
                     } catch (Exception ignored) {
                         CobbleTrainers.LOGGER.warn("Skipping unreadable trainer JSON: {}", path);
                     }
@@ -98,10 +132,10 @@ public final class TrainerScreenNetworking {
             }
         } catch (Exception e) {
             CobbleTrainers.LOGGER.warn("Could not read trainer library", e);
-            message = "Unable to read trainer library.";
+            status = "Unable to read trainer library.";
         }
         ServerPlayNetworking.send(player,
-            new ScreenData(GSON.toJson(new ScreenSnapshot(open, entries, message))));
+            new ScreenData(GSON.toJson(new ScreenSnapshot(open, entries, status))));
     }
 
     private static String safeString(JsonObject json, String key, String fallback) {
