@@ -8,102 +8,118 @@ import net.minecraft.client.gui.widget.TextFieldWidget;
 import net.minecraft.text.Text;
 import org.lwjgl.glfw.GLFW;
 
-/** Small LeafGreen form for a single trainer operation. */
+/** LeafGreen form; draws its own background so Minecraft never blurs it. */
 public final class TrainerActionScreen extends Screen {
     private final TrainerAdminScreen parent;
     private final String action, trainerId;
-    private TextFieldWidget field;
-    private String lastValue = "";
+    private TextFieldWidget idField, nameField;
+    private String savedId = "", savedName = "";
+    private static final int W = 310, H = 156;
 
     public TrainerActionScreen(TrainerAdminScreen parent, String action, String trainerId) {
         super(Text.literal("Trainer Action"));
         this.parent = parent;
         this.action = action;
         this.trainerId = trainerId;
-        if (action.equals("rename")) lastValue = parent.selectedName();
+        if ("rename".equals(action)) savedName = parent.selectedName();
     }
+
+    private int x() { return (width-W)/2; }
+    private int y() { return (height-H)/2; }
 
     @Override protected void init() {
-        if (action.equals("transfer")) return;
-        int x = width / 2 - 142, y = height / 2 - 34;
-        field = new TextFieldWidget(textRenderer, x+12, y+37, 260, 20, Text.literal("Value"));
-        field.setMaxLength(action.equals("rename") ? 60 : 64);
-        field.setText(lastValue);
-        addDrawableChild(field);
-        setInitialFocus(field);
+        int x=x(), y=y();
+        if (!"rename".equals(action)) {
+            idField = new TextFieldWidget(textRenderer,x+14,y+52,W-28,20,Text.literal("Trainer ID"));
+            idField.setMaxLength(64);
+            idField.setText(savedId);
+            addDrawableChild(idField);
+            setInitialFocus(idField);
+        }
+        if ("create".equals(action) || "rename".equals(action)) {
+            int fy="create".equals(action)?y+94:y+62;
+            nameField=new TextFieldWidget(textRenderer,x+14,fy,W-28,20,Text.literal("Display name"));
+            nameField.setMaxLength(60);
+            nameField.setText(savedName);
+            addDrawableChild(nameField);
+            if (idField == null) setInitialFocus(nameField);
+        }
     }
 
-    private String titleLabel() {
+    private String heading() {
         return switch(action) {
             case "create" -> "CREATE TRAINER";
             case "duplicate" -> "DUPLICATE TRAINER";
-            case "rename" -> "EDIT TRAINER NAME";
+            case "rename" -> "TRAINER DETAIL";
             case "import" -> "IMPORT TRAINER";
-            case "transfer" -> "IMPORT / EXPORT";
             default -> "TRAINER ACTION";
         };
     }
 
     private void submit() {
-        if (field == null || client == null) return;
-        String value = field.getText().trim();
-        if (value.isEmpty()) return;
-        String id = action.equals("create") || action.equals("import") ? value : trainerId;
-        String arg = action.equals("create") || action.equals("import") ? "" : value;
-        if (ClientPlayNetworking.canSend(TrainerScreenNetworking.ScreenAction.ID))
-            ClientPlayNetworking.send(new TrainerScreenNetworking.ScreenAction(action, id, arg));
-        client.setScreen(parent);
+        if (client==null) return;
+        String typedId=idField==null?"":idField.getText().trim();
+        String typedName=nameField==null?"":nameField.getText().trim();
+        String id="create".equals(action)||"import".equals(action)?typedId:trainerId;
+        String value=switch(action) {
+            case "create", "rename" -> typedName;
+            case "duplicate" -> typedId;
+            default -> "";
+        };
+        if (id.isBlank() || ("create".equals(action) || "duplicate".equals(action)) && value.isBlank()
+                || "rename".equals(action) && value.isBlank()) return;
+        if (ClientPlayNetworking.canSend(TrainerScreenNetworking.ScreenAction.ID)) {
+            ClientPlayNetworking.send(new TrainerScreenNetworking.ScreenAction(action,id,value));
+            client.setScreen(parent);
+        }
     }
 
-    @Override public void render(DrawContext c, int mouseX, int mouseY, float delta) {
-        int x = width / 2 - 142, y = height / 2 - 34;
-        TrainerUiStyle.panel(c, x, y, 284, 100, TrainerUiStyle.DARK_LEAF,
-            TrainerUiStyle.LIGHT_LEAF, TrainerUiStyle.CREAM);
-        c.fill(x+4,y+4,x+280,y+28,TrainerUiStyle.LEAF);
-        TrainerUiStyle.text(c,textRenderer,titleLabel(),x+12,y+12,0xffffffff);
-        if (action.equals("transfer")) {
-            TrainerUiStyle.text(c,textRenderer,"Select a JSON operation:",x+12,y+36,TrainerUiStyle.INK);
-            TrainerUiStyle.button(c,textRenderer,"IMPORT",x+12,y+67,120,22,TrainerUiStyle.LIGHT_LEAF,true);
-            TrainerUiStyle.button(c,textRenderer,"EXPORT SELECTED",x+152,y+67,120,22,
-                trainerId.isBlank()?TrainerUiStyle.DISABLED:TrainerUiStyle.GOLD,!trainerId.isBlank());
-        } else {
+    @Override public void render(DrawContext c,int mouseX,int mouseY,float delta) {
+        // Do not call super.render: vanilla renders its blur layer after our panel.
+        int x=x(),y=y();
+        TrainerUiStyle.panel(c,x,y,W,H,TrainerUiStyle.DARK_LEAF,
+            TrainerUiStyle.LIGHT_LEAF,TrainerUiStyle.CREAM);
+        c.fill(x+4,y+4,x+W-4,y+30,TrainerUiStyle.LEAF);
+        c.drawText(textRenderer,Text.literal(heading()).formatted(net.minecraft.util.Formatting.BOLD),
+            x+14,y+13,0xffffffff,false);
+        if (idField!=null) {
             TrainerUiStyle.text(c,textRenderer,
-                action.equals("rename") ? "Display name:" : "Trainer ID (lowercase):",
-                x+12,y+30,TrainerUiStyle.INK);
-            TrainerUiStyle.button(c,textRenderer,"CONFIRM",x+12,y+67,120,22,TrainerUiStyle.LIGHT_LEAF,true);
-            TrainerUiStyle.button(c,textRenderer,"CANCEL",x+152,y+67,120,22,TrainerUiStyle.GOLD,true);
+                "create".equals(action)?"JSON ID / file name (lowercase):":"New trainer ID (lowercase):",
+                x+14,y+40,TrainerUiStyle.INK);
         }
-        super.render(c,mouseX,mouseY,delta);
+        if (nameField!=null) {
+            TrainerUiStyle.text(c,textRenderer,"Trainer display name:",x+14,
+                "create".equals(action)?y+82:y+50,TrainerUiStyle.INK);
+        }
+        int by=y+128;
+        TrainerUiStyle.button(c,textRenderer,"CONFIRM",x+14,by,130,21,
+            TrainerUiStyle.LIGHT_LEAF,true,mouseX,mouseY);
+        TrainerUiStyle.button(c,textRenderer,"CANCEL",x+W-144,by,130,21,
+            TrainerUiStyle.GOLD,true,mouseX,mouseY);
+        if(idField!=null)idField.render(c,mouseX,mouseY,delta);
+        if(nameField!=null)nameField.render(c,mouseX,mouseY,delta);
     }
 
     @Override public boolean mouseClicked(double mx,double my,int button) {
-        int x = width/2-142, y = height/2-34;
-        if (button==0 && my>=y+67 && my<y+89) {
-            if (action.equals("transfer")) {
-                if (mx>=x+12 && mx<x+132) {
-                    if (client!=null) client.setScreen(new TrainerActionScreen(parent,"import",""));
-                    return true;
-                }
-                if (mx>=x+152 && mx<x+272 && !trainerId.isBlank()) {
-                    if (ClientPlayNetworking.canSend(TrainerScreenNetworking.ScreenAction.ID))
-                        ClientPlayNetworking.send(new TrainerScreenNetworking.ScreenAction("export",trainerId,""));
-                    close(); return true;
-                }
-            } else {
-                if(mx>=x+12 && mx<x+132) {submit();return true;}
-                if(mx>=x+152 && mx<x+272) {close();return true;}
-            }
+        if(button==0 && my>=y()+128 && my<y()+149) {
+            if(mx>=x()+14 && mx<x()+144) {submit();return true;}
+            if(mx>=x()+W-144 && mx<x()+W-14) {close();return true;}
         }
         return super.mouseClicked(mx,my,button);
     }
 
     @Override public boolean keyPressed(int keyCode,int scanCode,int modifiers) {
-        if (!action.equals("transfer") && (keyCode==GLFW.GLFW_KEY_ENTER || keyCode==GLFW.GLFW_KEY_KP_ENTER)) {
-            submit(); return true;
+        // Let focused text inputs handle keys first, including editing shortcuts.
+        if (keyCode==GLFW.GLFW_KEY_ENTER || keyCode==GLFW.GLFW_KEY_KP_ENTER) {
+            submit();return true;
         }
         return super.keyPressed(keyCode,scanCode,modifiers);
     }
-
-    @Override public void close() { if(client!=null) client.setScreen(parent); }
-    @Override public boolean shouldPause() { return false; }
+    @Override public void resize(net.minecraft.client.MinecraftClient client,int width,int height) {
+        if(idField!=null)savedId=idField.getText();
+        if(nameField!=null)savedName=nameField.getText();
+        super.resize(client,width,height);
+    }
+    @Override public void close() {if(client!=null)client.setScreen(parent);}
+    @Override public boolean shouldPause() {return false;}
 }
