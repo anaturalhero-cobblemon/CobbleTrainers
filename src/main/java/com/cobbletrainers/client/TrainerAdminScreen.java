@@ -59,6 +59,10 @@ public final class TrainerAdminScreen extends Screen {
         if(("duplicate".equals(action)||"rename".equals(action))&&t==null)return;
         client.setScreen(new TrainerActionScreen(this,action,t==null?"":t.id()));
     }
+    private void grantNpcItem(String action) {
+        if (ClientPlayNetworking.canSend(TrainerScreenNetworking.ScreenAction.ID))
+            ClientPlayNetworking.send(new TrainerScreenNetworking.ScreenAction(action, "", ""));
+    }
     private void exportSelected(){
         TrainerInfo t=selection();
         if(t!=null&&ClientPlayNetworking.canSend(TrainerScreenNetworking.ScreenAction.ID))
@@ -131,17 +135,25 @@ public final class TrainerAdminScreen extends Screen {
             }
             TrainerUiStyle.text(c,textRenderer,"Fixed team preview | Weighted pool editing coming next",22,382,TrainerUiStyle.DARK_LEAF);
         }
-        // First row has three equal buttons. Second row has Import and Export.
+        // Three aligned action rows with compact 5px spacing.
         final int bx=15,bw=124;
-        TrainerUiStyle.button(c,textRenderer,"TRAINER DETAIL",bx,407,bw,24,TrainerUiStyle.BLUE,t!=null,mx,my);
-        TrainerUiStyle.button(c,textRenderer,"EDIT POKEMON",bx+133,407,bw,24,TrainerUiStyle.DISABLED,false,mx,my);
-        TrainerUiStyle.button(c,textRenderer,"REWARDS",bx+266,407,bw,24,TrainerUiStyle.DISABLED,false,mx,my);
-        TrainerUiStyle.button(c,textRenderer,"IMPORT",15,440,189,24,TrainerUiStyle.LIGHT_LEAF,true,mx,my);
-        TrainerUiStyle.button(c,textRenderer,"EXPORT",216,440,189,24,TrainerUiStyle.GOLD,t!=null,mx,my);
-        TrainerUiStyle.panel(c,15,473,189,24,TrainerUiStyle.BLUE_BORDER,0xffe8eef1,0xffe1ebec);
-        TrainerUiStyle.text(c,textRenderer,"Import: file -> library",20,478,TrainerUiStyle.INK);
-        TrainerUiStyle.text(c,textRenderer,"Export: library -> TBCS",20,488,TrainerUiStyle.INK);
-        TrainerUiStyle.button(c,textRenderer,"DELETE TRAINER",216,473,189,24,TrainerUiStyle.DISABLED,false,mx,my);
+        TrainerUiStyle.button(c,textRenderer,"TRAINER DETAIL",bx,404,bw,24,TrainerUiStyle.BLUE,t!=null,mx,my);
+        TrainerUiStyle.button(c,textRenderer,"EDIT POKEMON",bx+133,404,bw,24,TrainerUiStyle.DISABLED,false,mx,my);
+        TrainerUiStyle.button(c,textRenderer,"REWARDS",bx+266,404,bw,24,TrainerUiStyle.DISABLED,false,mx,my);
+
+        // Loading existing world trainers is intentionally disabled until it has safe import logic.
+        TrainerUiStyle.button(c,textRenderer,"LOAD EXISTING TRAINER",15,433,189,24,
+            TrainerUiStyle.DISABLED,false,mx,my);
+        TrainerUiStyle.button(c,textRenderer,"EXPORT TO TBCS",216,433,189,24,
+            TrainerUiStyle.GOLD,t!=null,mx,my);
+
+        // Two compact Easy NPC tools share the left half; Delete stays at bottom-right.
+        TrainerUiStyle.button(c,textRenderer,"HUMANOID EGG",15,462,90,24,
+            TrainerUiStyle.LIGHT_LEAF,true,mx,my);
+        TrainerUiStyle.button(c,textRenderer,"EASY NPC WAND",114,462,90,24,
+            TrainerUiStyle.LIGHT_LEAF,true,mx,my);
+        TrainerUiStyle.button(c,textRenderer,"DELETE TRAINER",216,462,189,24,
+            TrainerUiStyle.DISABLED,false,mx,my);
         TrainerUiStyle.text(c,textRenderer,TrainerUiStyle.fit(textRenderer,snapshot.message(),375),17,516,TrainerUiStyle.DARK_LEAF);
         c.getMatrices().pop();
     }
@@ -152,9 +164,10 @@ public final class TrainerAdminScreen extends Screen {
         if(TrainerUiStyle.hovered(x,y,380,8,32,19)){close();return true;}
         if(TrainerUiStyle.hovered(x,y,239,45,78,21)){openForm("duplicate");return true;}
         if(TrainerUiStyle.hovered(x,y,324,45,79,21)){openForm("create");return true;}
-        if(TrainerUiStyle.hovered(x,y,15,407,124,24)){openForm("rename");return true;}
-        if(TrainerUiStyle.hovered(x,y,15,440,189,24)){openForm("import");return true;}
-        if(TrainerUiStyle.hovered(x,y,216,440,189,24)){exportSelected();return true;}
+        if(TrainerUiStyle.hovered(x,y,15,404,124,24)){openForm("rename");return true;}
+        if(TrainerUiStyle.hovered(x,y,216,433,189,24)){exportSelected();return true;}
+        if(TrainerUiStyle.hovered(x,y,15,462,90,24)){grantNpcItem("npc_egg");return true;}
+        if(TrainerUiStyle.hovered(x,y,114,462,90,24)){grantNpcItem("npc_wand");return true;}
         if(x>=9&&x<411&&y>=LIST_Y-2&&y<LIST_Y+ROWS*ROW_H){
             int i=scroll+(int)((y-(LIST_Y-2))/ROW_H);
             if(i>=0&&i<trainers().size())selected=i;
