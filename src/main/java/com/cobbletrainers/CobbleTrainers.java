@@ -1,5 +1,6 @@
 package com.cobbletrainers;
 
+import com.mojang.brigadier.arguments.StringArgumentType;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
@@ -8,6 +9,7 @@ import net.minecraft.server.command.CommandManager;
 import net.minecraft.text.Text;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -23,9 +25,17 @@ public final class CobbleTrainers implements ModInitializer {
             dispatcher.register(CommandManager.literal(MOD_ID)
                 .requires(source -> source.hasPermissionLevel(2))
                 .executes(context -> {
-                    context.getSource().sendFeedback(() -> Text.literal("CobbleTrainers 0.1.0 - Phase 1 foundation active."), false);
+                    context.getSource().sendFeedback(() -> Text.literal("CobbleTrainers 0.1.0 - Phase 2A trainer library active. Use /cobbletrainers trainers list"), false);
                     return 1;
-                }));
+                })
+                .then(CommandManager.literal("trainers")
+                    .then(CommandManager.literal("list")
+                        .executes(context -> TrainerLibrary.list(context.getSource())))
+                    .then(CommandManager.literal("inspect")
+                        .then(CommandManager.argument("id", StringArgumentType.word())
+                            .executes(context -> TrainerLibrary.inspect(
+                                context.getSource(),
+                                StringArgumentType.getString(context, "id")))))));
         });
         ServerLifecycleEvents.SERVER_STARTING.register(server -> {
             try {
