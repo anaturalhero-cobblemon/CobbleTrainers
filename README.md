@@ -1,15 +1,16 @@
 # CobbleTrainers
 
-Fabric 1.21.1 / Java 21. Standalone server-side trainer administration companion project.
+Fabric 1.21.1 and Java 21 standalone server-side trainer administration companion.
 
-## Phase 2A: Read-only trainer JSON staging library
+## Phase 2B: Safe trainer JSON import
 
-- Install the built JAR on the server in place of the Phase 1 JAR.
-- The mod creates `config/cobbletrainers/trainers/`.
-- Put a **copy** of an existing TBCS JSON such as `nncopy.json` inside that directory.
-- As an OP: `/cobbletrainers trainers list`
-- As an OP: `/cobbletrainers trainers inspect nncopy` (omit `.json`).
+The server creates `config/cobbletrainers/imports/` and `config/cobbletrainers/trainers/`.
 
-Inspection checks JSON syntax, a root object, a `team` array and nonempty `species` values. It **does not** verify the complete RCT/TBCS schema, reload trainers, modify NPCs, or write to the live TBCS trainer folder. The trainer library is a safe staging area until Phase 2B import/export is tested.
+1. Copy an existing TBCS trainer file, e.g. `nncopy.json`, into `config/cobbletrainers/imports/nncopy.json`.
+2. As OP, run `/cobbletrainers trainers import nncopy`.
+3. Run `/cobbletrainers trainers list` and `/cobbletrainers trainers inspect nncopy`.
+4. Repeat the import to verify that existing files cannot be overwritten.
 
-Build using GitHub Actions or Gradle 8.12.1: `gradle clean build`. No dependency on CobbleQuest.
+The import checks basic JSON structure, limits files to 1 MB, and copies into the staging library only. The original stays in `imports/`. It never modifies live TBCS trainer files, NPC attachments, or loaded trainers. Full TBCS schema validation and export are not implemented yet.
+
+Only these four files have changed compared with Phase 2A; keep `TrainerLibrary.java`, other Gradle files, resources, and workflow as they are.
