@@ -72,6 +72,8 @@ public final class TrainerScreenNetworking {
                 if (!context.player().hasPermissionLevel(2)) return;
                 String result = switch (packet.action()) {
                     case "npc_egg", "npc_wand" -> TrainerNpcItems.grant(context.player(), packet.action());
+                    case "register_trainer", "reload_trainer" ->
+                        TrainerTbcsCommands.run(context.server(), packet.action(), packet.id());
                     default -> TrainerOperations.apply(context.server(), packet.action(), packet.id(), packet.value());
                 };
                 send(context.player(), false, result);
