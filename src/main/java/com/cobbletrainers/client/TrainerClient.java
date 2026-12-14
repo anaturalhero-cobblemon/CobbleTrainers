@@ -16,6 +16,8 @@ public final class TrainerClient implements ClientModInitializer {
             (packet,context)->context.client().execute(()->{
                 if(context.client().currentScreen instanceof TrainerEditorScreen editor)
                     editor.onSaveResult(packet.success(),packet.hash(),packet.message());
+                else if(context.client().currentScreen instanceof TrainerTeamOverviewScreen overview)
+                    overview.onSaveResult(packet.success(),packet.hash(),packet.message());
             }));
         ClientPlayNetworking.registerGlobalReceiver(TrainerScreenNetworking.EditorData.ID,
             (packet, context) -> context.client().execute(() -> {

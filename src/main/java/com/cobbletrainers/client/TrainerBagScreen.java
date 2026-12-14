@@ -43,7 +43,7 @@ public final class TrainerBagScreen extends Screen {
         search=new TextFieldWidget(textRenderer,16,81,448,19,Text.literal("Search battle items"));
         search.setMaxLength(96);search.setText(query);
         search.setChangedListener(v->{query=v;availableScroll=0;chosen=-1;});
-        quantity=new TextFieldWidget(textRenderer,80,298,57,19,Text.literal("Quantity"));
+        quantity=new TextFieldWidget(textRenderer,110,298,45,19,Text.literal("Quantity"));
         quantity.setMaxLength(2);quantity.setText(qty);
         addDrawableChild(search);addDrawableChild(quantity);setInitialFocus(search);
     }
@@ -70,6 +70,12 @@ public final class TrainerBagScreen extends Screen {
         bagSelected=found<0?bag.size()-1:found;
         status="Updated "+id+" x"+n+" (unsaved draft).";
     }
+    private void adjust(int amount){
+        int n;
+        try{n=Integer.parseInt(quantity.getText().trim());}catch(Exception ex){n=1;}
+        n=Math.max(1,Math.min(64,n+amount));
+        quantity.setText(String.valueOf(n));qty=String.valueOf(n);
+    }
     private void remove(){if(bagSelected>=0&&bagSelected<bag.size()){
         bag.remove(bagSelected);bagSelected=-1;status="Removed from draft.";
     }}
@@ -87,8 +93,8 @@ public final class TrainerBagScreen extends Screen {
         c.fill(4,4,W-4,37,TrainerUiStyle.LEAF);
         TrainerUiStyle.text(c,textRenderer,"TRAINER BATTLE BAG",16,16,0xffffffff);
         TrainerUiStyle.text(c,textRenderer,"Search items by name or ID",16,65,TrainerUiStyle.INK);
-        TrainerUiStyle.panel(c,12,108,224,170,TrainerUiStyle.BLUE_BORDER,0xffd8edf3,TrainerUiStyle.CREAM);
-        TrainerUiStyle.panel(c,244,108,224,170,TrainerUiStyle.BLUE_BORDER,0xffd8edf3,TrainerUiStyle.CREAM);
+        TrainerUiStyle.panel(c,12,108,224,170,TrainerUiStyle.BLUE_BORDER,0xffd8edf3,0xffffffff);
+        TrainerUiStyle.panel(c,244,108,224,170,TrainerUiStyle.BLUE_BORDER,0xffd8edf3,0xfff4f0df);
         TrainerUiStyle.text(c,textRenderer,"AVAILABLE ITEMS ("+list.size()+")",18,114,TrainerUiStyle.INK);
         TrainerUiStyle.text(c,textRenderer,"BAG ITEMS ("+bag.size()+"/"+LIMIT+")",250,114,TrainerUiStyle.INK);
         for(int i=0;i<ROWS&&i+availableScroll<list.size();i++){
@@ -106,10 +112,13 @@ public final class TrainerBagScreen extends Screen {
             TrainerUiStyle.text(c,textRenderer,TrainerUiStyle.fit(textRenderer,itemId(e),151),273,ry+5,TrainerUiStyle.INK);
             TrainerUiStyle.text(c,textRenderer,"x"+count(e),435,ry+5,TrainerUiStyle.DARK_LEAF);
         }
-        TrainerUiStyle.text(c,textRenderer,"QUANTITY",17,302,TrainerUiStyle.INK);
-        TrainerUiStyle.button(c,textRenderer,"ADD / UPDATE",145,297,105,22,TrainerUiStyle.LIGHT_LEAF,true,x,y);
-        TrainerUiStyle.button(c,textRenderer,"REMOVE",257,297,94,22,TrainerUiStyle.GOLD,bagSelected>=0,x,y);
-        TrainerUiStyle.button(c,textRenderer,"DONE",357,297,107,22,TrainerUiStyle.BLUE,true,x,y);
+        TrainerUiStyle.text(c,textRenderer,"QUANTITY  [-]   [+]",17,286,TrainerUiStyle.DARK_LEAF);
+        TrainerUiStyle.text(c,textRenderer,"QTY",17,304,TrainerUiStyle.INK);
+        TrainerUiStyle.button(c,textRenderer,"-",77,297,27,22,TrainerUiStyle.GOLD,true,x,y);
+        TrainerUiStyle.button(c,textRenderer,"+",161,297,27,22,TrainerUiStyle.LIGHT_LEAF,true,x,y);
+        TrainerUiStyle.button(c,textRenderer,"ADD / UPDATE",196,297,104,22,TrainerUiStyle.LIGHT_LEAF,true,x,y);
+        TrainerUiStyle.button(c,textRenderer,"REMOVE",306,297,75,22,TrainerUiStyle.GOLD,bagSelected>=0,x,y);
+        TrainerUiStyle.button(c,textRenderer,"DONE",387,297,77,22,TrainerUiStyle.BLUE,true,x,y);
         TrainerUiStyle.text(c,textRenderer,TrainerUiStyle.fit(textRenderer,status,448),16,331,TrainerUiStyle.DARK_LEAF);
         search.render(c,(int)x,(int)y,delta);quantity.render(c,(int)x,(int)y,delta);
         c.getMatrices().pop();
@@ -117,9 +126,11 @@ public final class TrainerBagScreen extends Screen {
     @Override public boolean mouseClicked(double mx,double my,int button){
         rescale();double x=lx(mx),y=ly(my);
         if(button==0){
-            if(TrainerUiStyle.hovered(x,y,145,297,105,22)){apply();return true;}
-            if(TrainerUiStyle.hovered(x,y,257,297,94,22)){remove();return true;}
-            if(TrainerUiStyle.hovered(x,y,357,297,107,22)){done();return true;}
+            if(TrainerUiStyle.hovered(x,y,77,297,27,22)){adjust(-1);return true;}
+            if(TrainerUiStyle.hovered(x,y,161,297,27,22)){adjust(1);return true;}
+            if(TrainerUiStyle.hovered(x,y,196,297,104,22)){apply();return true;}
+            if(TrainerUiStyle.hovered(x,y,306,297,75,22)){remove();return true;}
+            if(TrainerUiStyle.hovered(x,y,387,297,77,22)){done();return true;}
             if(TrainerUiStyle.hovered(x,y,17,129,214,140)){
                 int i=availableScroll+(int)((y-129)/20);if(i<filtered().size())chosen=i;return true;
             }

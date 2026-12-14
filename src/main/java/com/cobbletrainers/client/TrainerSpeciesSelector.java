@@ -20,6 +20,8 @@ public final class TrainerSpeciesSelector extends Screen {
     private TextFieldWidget search;
     private String savedSearch="",selectedId="",message="";
     private int typeIndex=0,scroll=0;
+    private boolean typeMenuOpen=false;
+    private int typeScroll=0;
     private float scale,offX,offY;
     public TrainerSpeciesSelector(Screen parent,String current,Consumer<String> callback){
         super(Text.literal("Select Pokemon"));this.parent=parent;this.onSelected=callback;this.selectedId=current==null?"":current;
@@ -61,9 +63,9 @@ public final class TrainerSpeciesSelector extends Screen {
         c.fill(4,4,W-4,38,TrainerUiStyle.LEAF);
         TrainerUiStyle.text(c,textRenderer,"SELECT POKEMON",16,17,0xffffffff);
         TrainerUiStyle.text(c,textRenderer,"Search by name or ID",20,60,TrainerUiStyle.INK);
-        TrainerUiStyle.button(c,textRenderer,TYPES[typeIndex].toUpperCase(Locale.ROOT),302,75,140,19,TrainerUiStyle.BLUE,true,lx,ly);
-        TrainerUiStyle.panel(c,16,105,280,201,TrainerUiStyle.BLUE_BORDER,0xffd8edf3,TrainerUiStyle.CREAM);
-        TrainerUiStyle.panel(c,302,105,142,201,TrainerUiStyle.BLUE_BORDER,0xffd8edf3,TrainerUiStyle.CREAM);
+        TrainerUiStyle.button(c,textRenderer,"TYPE: "+TYPES[typeIndex].toUpperCase(Locale.ROOT)+" ▼",302,75,140,19,TrainerUiStyle.BLUE,true,lx,ly);
+        TrainerUiStyle.panel(c,16,105,280,201,TrainerUiStyle.BLUE_BORDER,0xffd8edf3,0xffffffff);
+        TrainerUiStyle.panel(c,302,105,142,201,TrainerUiStyle.BLUE_BORDER,0xffd8edf3,0xfff4f0df);
         TrainerUiStyle.text(c,textRenderer,"AVAILABLE ("+list.size()+")",23,110,TrainerUiStyle.INK);
         for(int i=0;i<ROWS&&i+scroll<list.size();i++){
             Species species=list.get(i+scroll);int y=124+i*22;
@@ -83,12 +85,28 @@ public final class TrainerSpeciesSelector extends Screen {
         TrainerUiStyle.button(c,textRenderer,"CANCEL",254,325,88,20,TrainerUiStyle.GOLD,true,lx,ly);
         TrainerUiStyle.button(c,textRenderer,"CONFIRM",350,325,94,20,TrainerUiStyle.LIGHT_LEAF,true,lx,ly);
         search.render(c,(int)lx,(int)ly,delta);
+        if(typeMenuOpen){
+            TrainerUiStyle.panel(c,301,97,143,205,TrainerUiStyle.DARK_LEAF,0xffd8edf3,0xffffffff);
+            for(int i=0;i<9 && typeScroll+i<TYPES.length;i++){
+                int index=i+typeScroll,ry=101+i*21;
+                if(index==typeIndex)c.fill(306,ry,439,ry+20,TrainerUiStyle.GOLD);
+                TrainerUiStyle.text(c,textRenderer,TYPES[index],311,ry+5,TrainerUiStyle.INK);
+            }
+            TrainerUiStyle.text(c,textRenderer,"Scroll for more",308,288,TrainerUiStyle.DARK_LEAF);
+        }
         c.getMatrices().pop();
     }
     @Override public boolean mouseClicked(double mx,double my,int button){
         position();double x=localX(mx),y=localY(my);
         if(button==0){
-            if(inside(x,y,302,75,140,19)){typeIndex=(typeIndex+1)%TYPES.length;scroll=0;return true;}
+            if(typeMenuOpen){
+                if(inside(x,y,306,101,133,189)){
+                    int index=typeScroll+(int)((y-101)/21);
+                    if(index>=0&&index<TYPES.length){typeIndex=index;scroll=0;}
+                }
+                typeMenuOpen=false;return true;
+            }
+            if(inside(x,y,302,75,140,19)){typeMenuOpen=true;return true;}
             if(inside(x,y,21,124,270,176)){choose(scroll+(int)((y-124)/22));return true;}
             if(inside(x,y,16,325,87,20)){TrainerSpeciesClient.request(true);return true;}
             if(inside(x,y,254,325,88,20)){close();return true;}
@@ -98,6 +116,7 @@ public final class TrainerSpeciesSelector extends Screen {
         return false;
     }
     @Override public boolean mouseScrolled(double mx,double my,double horizontal,double vertical){
+        if(typeMenuOpen){typeScroll=Math.max(0,Math.min(TYPES.length-9,typeScroll-(int)Math.signum(vertical)*2));return true;}
         scroll=Math.max(0,Math.min(Math.max(0,filtered().size()-ROWS),scroll-(int)Math.signum(vertical)*3));return true;
     }
     @Override public boolean keyPressed(int key,int sc,int mods){
