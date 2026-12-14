@@ -80,7 +80,8 @@ public final class TrainerEditorScreen extends Screen {
         if(value.isBlank())j.remove(key);else j.addProperty(key,value.trim());
     }
     private void field(String key,String value,int col,int row){
-        int x=18+col*227,y=93+row*39;
+        int x=18+col*227;
+        int y=tab==3 ? 111+row*39 : tab==4 ? 104+row*35 : 93+row*39;
         int fw=212;
         
         if(tab==2 && (key.equals("Nature") || key.equals("Gender") || key.equals("Held item") || key.equals("Ability")))fw=162;
@@ -114,7 +115,7 @@ public final class TrainerEditorScreen extends Screen {
             field("Aspects (comma-separated)",joined(m,"aspects"),0,3);
 
             field("Nickname",str(m,"nickname"),0,4);
-            field("Shiny (true / false)",str(m,"shiny"),1,4);
+            field("Shiny (true / false)",str(m,"shiny"),0,5);
         }else if(tab==3){
             JsonArray moves=mon().has("moveset")&&mon().get("moveset").isJsonArray()
                 ?mon().getAsJsonArray("moveset"):new JsonArray();
@@ -275,6 +276,14 @@ public final class TrainerEditorScreen extends Screen {
             error="";clearChildren();init();
         }catch(Exception ex){error=ex.getMessage();}
     }
+    /** Navigation header uses the draft values after capturing the current inputs. */
+    private String currentPokemonLabel(){
+        String species=str(mon(),"species");
+        if(species.contains(":"))species=species.substring(species.indexOf(':')+1);
+        species=species.replace('_',' ');
+        if(!species.isBlank())species=Character.toUpperCase(species.charAt(0))+species.substring(1);
+        return species+"  Lv. "+str(mon(),"level")+"   |   Pokemon "+(pokemonIndex+1)+" / "+team().size();
+    }
     private void save(){
         try{
             capture();
@@ -311,14 +320,19 @@ public final class TrainerEditorScreen extends Screen {
             TextFieldWidget f=entry.widget();
             TrainerUiStyle.text(c,textRenderer,TrainerUiStyle.fit(textRenderer,entry.key(),214),f.getX(),f.getY()-11,TrainerUiStyle.INK);
         }
-        if(tab>=2){
+        if(tab==2){
             TrainerUiStyle.button(c,textRenderer,"<",15,330,26,20,TrainerUiStyle.BLUE,pokemonIndex>0,x,y);
             TrainerUiStyle.text(c,textRenderer,"Pokemon "+(pokemonIndex+1)+" / "+team().size(),52,336,TrainerUiStyle.INK);
             TrainerUiStyle.button(c,textRenderer,">",143,330,26,20,TrainerUiStyle.BLUE,pokemonIndex<team().size()-1,x,y);
-            TrainerUiStyle.button(c,textRenderer,"+ ADD",180,330,86,20,TrainerUiStyle.LIGHT_LEAF,team().size()<6,x,y);
-            TrainerUiStyle.button(c,textRenderer,"REMOVE",273,330,86,20,TrainerUiStyle.GOLD,team().size()>1,x,y);
         }
-        if(tab==2)TrainerUiStyle.button(c,textRenderer,"SELECT POKEMON",365,330,99,20,
+        if(tab==3 || tab==4){
+            TrainerUiStyle.panel(c,48,77,384,25,TrainerUiStyle.BLUE_BORDER,0xffd8edf3,0xfff4f0df);
+            String label=TrainerUiStyle.fit(textRenderer,currentPokemonLabel(),356);
+            TrainerUiStyle.text(c,textRenderer,label,240-textRenderer.getWidth(label)/2,85,TrainerUiStyle.INK);
+            TrainerUiStyle.button(c,textRenderer,"<",15,78,26,23,TrainerUiStyle.BLUE,pokemonIndex>0,x,y);
+            TrainerUiStyle.button(c,textRenderer,">",439,78,26,23,TrainerUiStyle.BLUE,pokemonIndex<team().size()-1,x,y);
+        }
+        if(tab==2)TrainerUiStyle.button(c,textRenderer,"SELECT POKEMON",358,330,106,20,
             TrainerUiStyle.BLUE,true,x,y);
         if(tab==2){
             TrainerUiStyle.button(c,textRenderer,"CHOOSE",185,145,45,19,TrainerUiStyle.BLUE,true,x,y);
@@ -326,12 +340,9 @@ public final class TrainerEditorScreen extends Screen {
             TrainerUiStyle.button(c,textRenderer,"CHOOSE",410,184,45,19,TrainerUiStyle.BLUE,true,x,y);
             TrainerUiStyle.button(c,textRenderer,"SEARCH",185,184,45,19,TrainerUiStyle.BLUE,true,x,y);
         }
-        if(tab==1){
-            TrainerUiStyle.text(c,textRenderer,"Manage item quantities in a searchable two-column list.",22,118,TrainerUiStyle.DARK_LEAF);
-            TrainerUiStyle.button(c,textRenderer,"OPEN BATTLE BAG",120,170,240,28,TrainerUiStyle.LIGHT_LEAF,true,x,y);
-        }
+
         if(tab==3)for(int i=0;i<4;i++){
-            int bx=185+(i%2)*227,by=106+(i/2)*39;
+            int bx=185+(i%2)*227,by=124+(i/2)*39;
             TrainerUiStyle.button(c,textRenderer,"SEARCH",bx,by,45,19,TrainerUiStyle.BLUE,true,x,y);
         }
         if(tab==4){
@@ -340,16 +351,44 @@ public final class TrainerEditorScreen extends Screen {
                 try {String v=value("EV "+k); if(!v.isBlank())ev+=Integer.parseInt(v);}
                 catch(Exception ex){invalid=true;}
             }
-            TrainerUiStyle.text(c,textRenderer,"EVs used: "+ev+" / 508 | Remaining: "+Math.max(0,508-ev),18,326,
+            TrainerUiStyle.text(c,textRenderer,"EVs used: "+ev+" / 508 | Remaining: "+Math.max(0,508-ev),18,324,
                 invalid||ev>508?0xffba3434:TrainerUiStyle.DARK_LEAF);
-            c.fill(18,342,462,349,0xffb0b0a7);
-            c.fill(18,342,18+(int)(444*Math.max(0,Math.min(508,ev))/508.0),349,
+            c.fill(18,342,462,347,0xffb0b0a7);
+            c.fill(18,342,18+(int)(444*Math.max(0,Math.min(508,ev))/508.0),347,
                 ev>508?0xffba3434:TrainerUiStyle.LIGHT_LEAF);
         }
-        if(tab==0)TrainerUiStyle.text(c,textRenderer,"Existing AI settings not shown here are preserved.",16,330,TrainerUiStyle.DARK_LEAF);
+        if(tab==0){
+            TrainerUiStyle.panel(c,16,257,448,91,TrainerUiStyle.BLUE_BORDER,0xffd8edf3,0xfff4f0df);
+            TrainerUiStyle.text(c,textRenderer,"TRAINER BATTLE BAG",24,264,TrainerUiStyle.INK);
+            JsonArray bag=draft.has("bag") && draft.get("bag").isJsonArray()?draft.getAsJsonArray("bag"):new JsonArray();
+            if(bag.size()==0)TrainerUiStyle.text(c,textRenderer,"No battle items configured.",24,282,TrainerUiStyle.DARK_LEAF);
+            for(int i=0;i<Math.min(4,bag.size());i++){
+                JsonObject e=bag.get(i).isJsonObject()?bag.get(i).getAsJsonObject():new JsonObject();
+                String item=str(e,"item"),qty=str(e,"quantity");
+                int bx=24+(i%2)*218,by=282+(i/2)*22;
+                TrainerUiStyle.text(c,textRenderer,TrainerUiStyle.fit(textRenderer,item,166),bx,by,TrainerUiStyle.INK);
+                TrainerUiStyle.text(c,textRenderer,"x"+qty,bx+171,by,TrainerUiStyle.DARK_LEAF);
+            }
+            if(bag.size()>4)TrainerUiStyle.text(c,textRenderer,"+"+(bag.size()-4)+" more items",24,329,TrainerUiStyle.DARK_LEAF);
+        }
+        if(tab==2){
+            TrainerUiStyle.panel(c,245,213,219,111,TrainerUiStyle.BLUE_BORDER,0xffd8edf3,0xfff4f0df);
+            TrainerUiStyle.text(c,textRenderer,"MOVESET / STATS",253,220,TrainerUiStyle.INK);
+            JsonObject pokemon=mon();
+            JsonArray moves=pokemon.has("moveset")&&pokemon.get("moveset").isJsonArray()?pokemon.getAsJsonArray("moveset"):new JsonArray();
+            for(int i=0;i<Math.min(4,moves.size());i++){
+                String move=moves.get(i).isJsonPrimitive()?moves.get(i).getAsString():"";
+                TrainerUiStyle.text(c,textRenderer,TrainerUiStyle.fit(textRenderer,(i+1)+". "+move,197),253,234+i*12,TrainerUiStyle.INK);
+            }
+            int ev=0;
+            if(pokemon.has("evs")&&pokemon.get("evs").isJsonObject())
+                for(var val:pokemon.getAsJsonObject("evs").entrySet())
+                    try{ev+=val.getValue().getAsInt();}catch(Exception ignored){}
+            TrainerUiStyle.text(c,textRenderer,"EVs: "+ev+" / 508 | IVs: see stats",253,297,TrainerUiStyle.DARK_LEAF);
+        }
         if(!error.isBlank())TrainerUiStyle.text(c,textRenderer,TrainerUiStyle.fit(textRenderer,error,448),16,357,0xffaf3434);
         else if(!saveMessage.isBlank())TrainerUiStyle.text(c,textRenderer,TrainerUiStyle.fit(textRenderer,saveMessage,448),16,357,TrainerUiStyle.DARK_LEAF);
-        else TrainerUiStyle.text(c,textRenderer,"Save progress before entering another window.",16,357,TrainerUiStyle.DARK_LEAF);
+
         TrainerUiStyle.button(c,textRenderer,"SAVE",16,374,214,21,TrainerUiStyle.LIGHT_LEAF,true,x,y);
         TrainerUiStyle.button(c,textRenderer,"BACK",250,374,214,21,TrainerUiStyle.GOLD,true,x,y);
         // Render controls manually, avoiding Minecraft's default blur background.
@@ -378,7 +417,9 @@ public final class TrainerEditorScreen extends Screen {
                 int bx="pokemon".equals(mode)?12+i*154:12+i*230;
                 int bw="pokemon".equals(mode)?148:224;
                 if(TrainerUiStyle.hovered(x,y,bx,46,bw,24)){
-                    changeTab(("pokemon".equals(mode)?2:0)+i);return true;
+                    if(!"pokemon".equals(mode) && i==1)openBag();
+                    else changeTab(("pokemon".equals(mode)?2:0)+i);
+                    return true;
                 }
             }
             if(tab==2 && TrainerUiStyle.hovered(x,y,185,145,45,19)){
@@ -402,18 +443,17 @@ public final class TrainerEditorScreen extends Screen {
                 catch(Exception ex){error=ex.getMessage();}
                 return true;
             }
-            if(tab==1&&TrainerUiStyle.hovered(x,y,120,170,240,28)){openBag();return true;}
             if(tab==3)for(int i=0;i<4;i++){
-                int bx=185+(i%2)*227,by=106+(i/2)*39;
+                int bx=185+(i%2)*227,by=124+(i/2)*39;
                 if(TrainerUiStyle.hovered(x,y,bx,by,45,19)){
                     chooseOption("Move "+(i+1),"move");return true;
                 }
             }
-            if(tab>=2 && TrainerUiStyle.hovered(x,y,15,330,26,20)){changePokemon(-1);return true;}
-            if(tab>=2 && TrainerUiStyle.hovered(x,y,143,330,26,20)){changePokemon(1);return true;}
-            if(tab>=2 && TrainerUiStyle.hovered(x,y,180,330,86,20)){addPokemon();return true;}
-            if(tab>=2 && TrainerUiStyle.hovered(x,y,273,330,86,20)){removePokemon();return true;}
-            if(tab==2 && TrainerUiStyle.hovered(x,y,365,330,99,20)){openSpeciesSelector();return true;}
+            if(tab==2 && TrainerUiStyle.hovered(x,y,15,330,26,20) && pokemonIndex>0){changePokemon(-1);return true;}
+            if(tab==2 && TrainerUiStyle.hovered(x,y,143,330,26,20) && pokemonIndex<team().size()-1){changePokemon(1);return true;}
+            if((tab==3 || tab==4) && TrainerUiStyle.hovered(x,y,15,78,26,23) && pokemonIndex>0){changePokemon(-1);return true;}
+            if((tab==3 || tab==4) && TrainerUiStyle.hovered(x,y,439,78,26,23) && pokemonIndex<team().size()-1){changePokemon(1);return true;}
+            if(tab==2 && TrainerUiStyle.hovered(x,y,358,330,106,20)){openSpeciesSelector();return true;}
             if(TrainerUiStyle.hovered(x,y,16,374,214,21)){save();return true;}
             if(TrainerUiStyle.hovered(x,y,250,374,214,21)){close();return true;}
         }
