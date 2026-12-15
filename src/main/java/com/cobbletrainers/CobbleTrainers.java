@@ -25,7 +25,6 @@ public final class CobbleTrainers implements ModInitializer {
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
             dispatcher.register(createCommands("cbtr"));
             dispatcher.register(createCommands("cobbletrainers"));
-            // Player-safe: UUID must be OP-attached, loaded, and within 8 blocks.
             dispatcher.register(CommandManager.literal("cbtrbattle")
                 .then(CommandManager.argument("npc_uuid", StringArgumentType.word())
                     .executes(ctx -> TrainerAttachedBattle.run(ctx.getSource(),
@@ -39,6 +38,7 @@ public final class CobbleTrainers implements ModInitializer {
                 throw new IllegalStateException("Unable to initialize CobbleTrainers configuration", e);
             }
         });
+        ServerLifecycleEvents.SERVER_STOPPED.register(TrainerRctBattle::onServerStopped);
         LOGGER.info("CobbleTrainers initialized.");
     }
 
