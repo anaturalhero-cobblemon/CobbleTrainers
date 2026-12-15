@@ -101,6 +101,7 @@ public final class TrainerEditorScreen extends Screen {
             field("AI statMoveBias",str(aiData(),"statMoveBias"),1,2);
             field("AI switchBias",str(aiData(),"switchBias"),0,3);
             field("AI itemBias",str(aiData(),"itemBias"),1,3);
+            field("Requires victory of (trainer ID)",str(draft,"requiresVictoryOf"),0,4);
         }else if(tab==1){
             // The Bag tab opens a dedicated CobbleQuest-style search and inventory editor.
             // Existing bag data remains in the shared JSON draft.
@@ -147,6 +148,11 @@ public final class TrainerEditorScreen extends Screen {
             if(value("Trainer name").isBlank())throw new IllegalArgumentException("Trainer name is required");
             draft.addProperty("name",value("Trainer name"));
             optional(draft,"battleFormat",value("Battle format"));
+            String prerequisite=value("Requires victory of (trainer ID)");
+            if(!prerequisite.isBlank()&&!prerequisite.matches("[a-z0-9_-]{1,64}"))
+                throw new IllegalArgumentException("Prerequisite must be a trainer ID (a-z, 0-9, _ or -)");
+            if(prerequisite.equals(id))throw new IllegalArgumentException("Trainer cannot require itself");
+            optional(draft,"requiresVictoryOf",prerequisite);
             optional(ai(),"type",value("AI type"));
             for(String[] field:new String[][]{{"AI maxSelectMargin","maxSelectMargin"},
                 {"AI moveBias","moveBias"},{"AI statMoveBias","statMoveBias"},
@@ -358,18 +364,18 @@ public final class TrainerEditorScreen extends Screen {
                 ev>508?0xffba3434:TrainerUiStyle.LIGHT_LEAF);
         }
         if(tab==0){
-            TrainerUiStyle.panel(c,16,257,448,91,TrainerUiStyle.BLUE_BORDER,0xffd8edf3,0xfff4f0df);
-            TrainerUiStyle.text(c,textRenderer,"TRAINER BATTLE BAG",24,264,TrainerUiStyle.INK);
+            TrainerUiStyle.panel(c,16,291,448,57,TrainerUiStyle.BLUE_BORDER,0xffd8edf3,0xfff4f0df);
+            TrainerUiStyle.text(c,textRenderer,"TRAINER BATTLE BAG",24,295,TrainerUiStyle.INK);
             JsonArray bag=draft.has("bag") && draft.get("bag").isJsonArray()?draft.getAsJsonArray("bag"):new JsonArray();
-            if(bag.size()==0)TrainerUiStyle.text(c,textRenderer,"No battle items configured.",24,282,TrainerUiStyle.DARK_LEAF);
-            for(int i=0;i<Math.min(4,bag.size());i++){
+            if(bag.size()==0)TrainerUiStyle.text(c,textRenderer,"No battle items configured.",24,313,TrainerUiStyle.DARK_LEAF);
+            for(int i=0;i<Math.min(2,bag.size());i++){
                 JsonObject e=bag.get(i).isJsonObject()?bag.get(i).getAsJsonObject():new JsonObject();
                 String item=str(e,"item"),qty=str(e,"quantity");
-                int bx=24+(i%2)*218,by=282+(i/2)*22;
+                int bx=24+(i%2)*218,by=313;
                 TrainerUiStyle.text(c,textRenderer,TrainerUiStyle.fit(textRenderer,item,166),bx,by,TrainerUiStyle.INK);
                 TrainerUiStyle.text(c,textRenderer,"x"+qty,bx+171,by,TrainerUiStyle.DARK_LEAF);
             }
-            if(bag.size()>4)TrainerUiStyle.text(c,textRenderer,"+"+(bag.size()-4)+" more items",24,329,TrainerUiStyle.DARK_LEAF);
+            if(bag.size()>2)TrainerUiStyle.text(c,textRenderer,"+"+(bag.size()-2)+" more items",24,332,TrainerUiStyle.DARK_LEAF);
         }
         if(tab==2){
             TrainerUiStyle.panel(c,245,213,219,111,TrainerUiStyle.BLUE_BORDER,0xffd8edf3,0xfff4f0df);
