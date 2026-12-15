@@ -25,6 +25,11 @@ public final class CobbleTrainers implements ModInitializer {
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
             dispatcher.register(createCommands("cbtr"));
             dispatcher.register(createCommands("cobbletrainers"));
+            // Player-safe: UUID must be OP-attached, loaded, and within 8 blocks.
+            dispatcher.register(CommandManager.literal("cbtrbattle")
+                .then(CommandManager.argument("npc_uuid", StringArgumentType.word())
+                    .executes(ctx -> TrainerAttachedBattle.run(ctx.getSource(),
+                        StringArgumentType.getString(ctx,"npc_uuid")))));
         });
         ServerLifecycleEvents.SERVER_STARTING.register(server -> {
             try {

@@ -32,7 +32,13 @@ public final class TrainerRctBattle {
     private TrainerRctBattle() { }
 
     public static int run(ServerCommandSource source, String trainerId) {
-        if (!source.hasPermissionLevel(2)) return 0;
+        return run(source, trainerId, null);
+    }
+
+    /** entity==null selects RCT dummy mode. A real NPC entity is validated upstream. */
+    public static int run(ServerCommandSource source, String trainerId, net.minecraft.entity.LivingEntity entity) {
+        // Command permissions are checked by Brigadier for the OP test command.
+        // Player-triggered attached battles are verified by TrainerAttachedBattle before entry.
         ServerPlayerEntity player;
         try {player=source.getPlayerOrThrow();}
         catch (Exception ex) {return fail(source,"Run this command as an in-game OP, not from console.");}
@@ -101,6 +107,17 @@ public final class TrainerRctBattle {
                 .invoke(registry,npcId,model);
             npcCreated=true;
             if(npc==null)throw new IllegalStateException("RCT returned null NPC");
+            // RCT requires an associated LivingEntity even for an in-memory NPC.
+            // Its own dummy-entity factory is specifically intended for NPC-free battles.
+            // Never attach the enemy trainer to the executing player or a shared Easy NPC.
+            Object battleEntity=entity;
+            if(battleEntity==null)battleEntity=npcType.getMethod("getDummyEntity",net.minecraft.server.MinecraftServer.class)
+                .invoke(null,player.getServer());
+            if(battleEntity==null)throw new IllegalStateException("RCT battle entity unavailable");
+            npcType.getMethod("setEntity",net.minecraft.entity.LivingEntity.class)
+                .invoke(npc,battleEntity);
+            CobbleTrainers.LOGGER.info("[RCT DIRECT] Attached temporary trainer {} to {} entity",npcId,
+                entity==null?"dummy":"real NPC");
             Object rctPlayer=registryType.getMethod("registerPlayer",String.class,ServerPlayerEntity.class)
                 .invoke(registry,playerId,player);
             playerCreated=true;
