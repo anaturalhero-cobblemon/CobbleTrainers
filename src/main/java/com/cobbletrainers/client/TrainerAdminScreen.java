@@ -181,8 +181,8 @@ public final class TrainerAdminScreen extends Screen {
         TrainerUiStyle.button(c,textRenderer,"REWARDS",317,321,148,rowH,
             TrainerUiStyle.DISABLED,false,mx,my);
 
-        TrainerUiStyle.button(c,textRenderer,"LOAD TRAINER",15,348,109,rowH,
-            TrainerUiStyle.DISABLED,false,mx,my);
+        TrainerUiStyle.button(c,textRenderer,"ATTACH NPC",15,348,109,rowH,
+            TrainerUiStyle.LIGHT_LEAF,t!=null,mx,my);
         TrainerUiStyle.button(c,textRenderer,"EXPORT TRAINER",129,348,109,rowH,
             TrainerUiStyle.GOLD,t!=null,mx,my);
         TrainerUiStyle.button(c,textRenderer,"REGISTER TRAINER",243,348,109,rowH,
@@ -208,6 +208,12 @@ public final class TrainerAdminScreen extends Screen {
         if(TrainerUiStyle.hovered(x,y,385,45,77,21)){openForm("create");return true;}
         if(TrainerUiStyle.hovered(x,y,15,321,146,22)){openEditor("detail");return true;}
         if(TrainerUiStyle.hovered(x,y,166,321,146,22)){openEditor("pokemon");return true;}
+        if(TrainerUiStyle.hovered(x,y,15,348,109,22)){
+            TrainerInfo selectedTrainer=selection();
+            if(selectedTrainer!=null&&client!=null)
+                client.setScreen(new TrainerAttachScreen(this,selectedTrainer.id()));
+            return true;
+        }
         if(TrainerUiStyle.hovered(x,y,129,348,109,22)){exportSelected();return true;}
         if(TrainerUiStyle.hovered(x,y,243,348,109,22)){registerSelected();return true;}
         if(TrainerUiStyle.hovered(x,y,357,348,108,22)){reloadSelected();return true;}
