@@ -48,6 +48,9 @@ public final class CobbleTrainers implements ModInitializer {
                 TrainerScreenNetworking.send(context.getSource().getPlayer(), true);
                 return 1;
             })
+            .then(CommandManager.literal("rct")
+                .then(CommandManager.literal("probe")
+                    .executes(context -> TrainerRctProbe.run(context.getSource()))))
             .then(CommandManager.literal("trainers")
                 .then(CommandManager.literal("list")
                     .executes(context -> TrainerLibrary.list(context.getSource())))
