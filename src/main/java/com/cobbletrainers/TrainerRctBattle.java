@@ -19,6 +19,7 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.HashMap;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -35,6 +36,8 @@ public final class TrainerRctBattle {
     private static final Set<UUID> playersInBattle = new HashSet<>();
     private static final Set<UUID> npcsInBattle = new HashSet<>();
     private static boolean dispatching;
+    private static long ticks;
+    private static final Map<UUID,Integer> missingChecks = new HashMap<>();
 
     private record Encounter(UUID battleId, UUID playerUuid, UUID npcUuid, String trainerId,
                              String npcRegistration, String playerRegistration) {}
@@ -42,7 +45,7 @@ public final class TrainerRctBattle {
     /** Explicitly called on server stop; never modify other mods' registries. */
     public static void onServerStopped(MinecraftServer server) {
         if (initializedServer != server) return;
-        encounters.clear(); playersInBattle.clear(); npcsInBattle.clear();
+        encounters.clear(); playersInBattle.clear(); npcsInBattle.clear(); missingChecks.clear(); ticks=0;
         initializedServer = null; registry = null; endListener = null; dispatching=false;
     }
 
@@ -60,6 +63,17 @@ public final class TrainerRctBattle {
         UUID playerUuid=player.getUuid();
         UUID npcUuid=entity==null?null:entity.getUuid();
         if(dispatching||playersInBattle.contains(playerUuid))return fail(source,"You already have a CobbleTrainers battle starting or active.");
+        // Check Cobblemon itself, not just this mod. This catches active TBCS / wild battles.
+        try {
+            UUID existing=TrainerBattleGuard.activeBattleId(player);
+            if(existing!=null){
+                CobbleTrainers.LOGGER.info("[RCT DIRECT] BLOCK player={} activeCobblemonBattle={}",playerUuid,existing);
+                return fail(source,"Finish your current Cobblemon battle before challenging another trainer.");
+            }
+        }catch(ReflectiveOperationException ex){
+            CobbleTrainers.LOGGER.error("[RCT DIRECT] Could not verify global Cobblemon battle state; refusing battle",ex);
+            return fail(source,"Battle-state check unavailable. Ask an admin to inspect [RCT DIRECT] logs.");
+        }
         if(npcUuid!=null&&npcsInBattle.contains(npcUuid))return fail(source,"That NPC is already in a CobbleTrainers battle.");
         Path folder=CobbleTrainers.CONFIG_DIR.resolve("trainers");
         Path file=folder.resolve(trainerId+".json");
@@ -114,6 +128,9 @@ public final class TrainerRctBattle {
             Object manager=apiType.getMethod("getBattleManager").invoke(api);
             Method start=manager.getClass().getMethod("startBattle",List.class,List.class,formatProviderType,rulesType);
             if(!trainerType.isInstance(npc)||!trainerType.isInstance(trainerPlayer))throw new IllegalStateException("Unexpected RCT trainers");
+            // Re-check immediately before dispatch to avoid racing with other battle systems.
+            if(TrainerBattleGuard.activeBattleId(player)!=null)
+                return fail(source,"A Cobblemon battle started while this trainer was being prepared.");
             // Reserve before starting so a rapid second dialogue cannot reenter during dispatch.
             playersInBattle.add(playerUuid);
             if(npcUuid!=null)npcsInBattle.add(npcUuid);
@@ -125,6 +142,7 @@ public final class TrainerRctBattle {
                 return fail(source,"RCT could not start the battle; check the battle validation messages.");
             }
             encounters.put(battleId,new Encounter(battleId,playerUuid,npcUuid,trainerId,npcId,playerId));
+            missingChecks.put(battleId,0);
             battleStarted=true;
             CobbleTrainers.LOGGER.info("[RCT DIRECT] START battle={} trainer={} player={} entity={}",battleId,trainerId,playerUuid,npcUuid);
             source.sendFeedback(()->Text.literal("CobbleTrainers battle started: "+trainerId),false);
@@ -176,6 +194,7 @@ public final class TrainerRctBattle {
 
     private static void finish(UUID battleId){
         Encounter encounter=encounters.remove(battleId);
+        missingChecks.remove(battleId);
         if(encounter==null)return; // ignore battles belonging to TBCS or other mods
         // Only our private per-encounter registrations may be removed.
         unregister(encounter.playerRegistration());
@@ -184,6 +203,49 @@ public final class TrainerRctBattle {
         if(encounter.npcUuid()!=null)npcsInBattle.remove(encounter.npcUuid());
         CobbleTrainers.LOGGER.info("[RCT DIRECT] END and CLEANUP battle={} trainer={} player={}",
             battleId,encounter.trainerId(),encounter.playerUuid());
+    }
+
+    /** Server tick: only recover when BOTH the recorded battle and the player battle are absent.
+     * A 15-second grace period prevents cleanup during RCT/Cobblemon asynchronous startup.
+     * All checks are performed on the server thread; no world entities are killed.
+     */
+    public static void onServerTick(MinecraftServer server){
+        if(initializedServer!=server || encounters.isEmpty())return;
+        if(++ticks%20!=0)return;
+        for(Encounter e:new ArrayList<>(encounters.values())){
+            try{
+                boolean recorded=TrainerBattleGuard.hasBattle(e.battleId());
+                ServerPlayerEntity player=server.getPlayerManager().getPlayer(e.playerUuid());
+                UUID current=player==null?null:TrainerBattleGuard.activeBattleId(player);
+                boolean other=current!=null&&!current.equals(e.battleId());
+                // Do not release while player is in ANY battle: this might be a crossover conflict.
+                if(recorded||current!=null){
+                    missingChecks.put(e.battleId(),0);
+                    if(other && ticks%100==0)
+                        CobbleTrainers.LOGGER.warn("[RCT DIRECT] OVERLAP trackedBattle={} otherBattle={} player={}; cleanup deferred",e.battleId(),current,e.playerUuid());
+                    continue;
+                }
+                int missing=missingChecks.merge(e.battleId(),1,Integer::sum);
+                if(missing==1)CobbleTrainers.LOGGER.warn("[RCT DIRECT] MISSING trackedBattle={} player={}; waiting for confirmed absence",e.battleId(),e.playerUuid());
+                if(missing>=15){
+                    CobbleTrainers.LOGGER.warn("[RCT DIRECT] RECOVERY CLEANUP battle={} after 15 checks with no registered battle",e.battleId());
+                    finish(e.battleId());
+                }
+            }catch(ReflectiveOperationException ex){
+                missingChecks.put(e.battleId(),0); // fail closed; do not unregister uncertain battle
+                if(ticks%200==0)CobbleTrainers.LOGGER.error("[RCT DIRECT] Unable to inspect battle state for {}",e.battleId(),ex);
+            }
+        }
+    }
+
+    /** Read-only admin diagnostic for active CobbleTrainers encounters. */
+    public static int status(ServerCommandSource source){
+        if(!source.hasPermissionLevel(2))return 0;
+        source.sendFeedback(()->Text.literal("CobbleTrainers tracked encounters: "+encounters.size()),false);
+        for(Encounter e:encounters.values()){
+            source.sendFeedback(()->Text.literal("Battle "+e.battleId()+" trainer="+e.trainerId()+" player="+e.playerUuid()+" NPC="+e.npcUuid()),false);
+        }
+        return 1;
     }
 
     private static void unregister(String id){

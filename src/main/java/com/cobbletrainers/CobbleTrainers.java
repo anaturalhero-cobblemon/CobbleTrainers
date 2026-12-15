@@ -5,6 +5,7 @@ import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.server.command.ServerCommandSource;
 import net.minecraft.server.command.CommandManager;
@@ -39,6 +40,7 @@ public final class CobbleTrainers implements ModInitializer {
             }
         });
         ServerLifecycleEvents.SERVER_STOPPED.register(TrainerRctBattle::onServerStopped);
+        ServerTickEvents.END_SERVER_TICK.register(TrainerRctBattle::onServerTick);
         LOGGER.info("CobbleTrainers initialized.");
     }
 
@@ -54,6 +56,8 @@ public final class CobbleTrainers implements ModInitializer {
                 return 1;
             })
             .then(CommandManager.literal("rct")
+                .then(CommandManager.literal("status")
+                    .executes(context -> TrainerRctBattle.status(context.getSource())))
                 .then(CommandManager.literal("probe")
                     .executes(context -> TrainerRctProbe.run(context.getSource())))
                 .then(CommandManager.literal("battle")
