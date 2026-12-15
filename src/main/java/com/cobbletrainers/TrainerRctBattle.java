@@ -88,6 +88,9 @@ public final class TrainerRctBattle {
             JsonObject data=JsonParser.parseString(Files.readString(file,StandardCharsets.UTF_8)).getAsJsonObject();
             if(!data.has("team")||!data.get("team").isJsonArray()||data.getAsJsonArray("team").size()<1||data.getAsJsonArray("team").size()>6)
                 return fail(source,"Trainer requires a fixed team of 1-6 Pokemon.");
+            // All routes (OP test and Easy NPC dialogue) honor the same progression gate.
+            String missing=TrainerProgression.missingRequirement(server,playerUuid,trainerId,data);
+            if(missing!=null)return fail(source,"Trainer locked. Defeat '"+missing+"' first.");
             ClassLoader cl=TrainerRctBattle.class.getClassLoader();
             Class<?> apiType=Class.forName("com.gitlab.srcmc.rctapi.api.RCTApi",false,cl);
             Class<?> modelType=Class.forName("com.gitlab.srcmc.rctapi.api.models.TrainerModel",false,cl);
@@ -179,7 +182,20 @@ public final class TrainerRctBattle {
                     Object state=args[0].getClass().getMethod("getValue").invoke(args[0]);
                     Object battle=state.getClass().getMethod("getBattle").invoke(state);
                     UUID id=(UUID)battle.getClass().getMethod("getBattleId").invoke(battle);
-                    server.execute(()->finish(id));
+                    // Capture winner BEFORE unregistering our temporary player trainer.
+                    // No victory is awarded when the outcome is missing, forced, or ambiguous.
+                    boolean won=false;
+                    try {
+                        boolean forced=(boolean)state.getClass().getMethod("isEndForced").invoke(state);
+                        if(!forced){
+                            Object winners=state.getClass().getMethod("getWinners").invoke(state);
+                            won=isRegisteredPlayerWinner(id,winners);
+                        }
+                    }catch(Exception winnerError){
+                        CobbleTrainers.LOGGER.warn("[RCT PROGRESS] Could not verify victor for battle {}; no unlock",id,winnerError);
+                    }
+                    final boolean confirmedWin=won;
+                    server.execute(()->finish(id,confirmedWin,server));
                 }catch(Exception ex){CobbleTrainers.LOGGER.error("[RCT DIRECT] Could not process battle end event",ex);}
                 return null;
             }
@@ -192,8 +208,35 @@ public final class TrainerRctBattle {
         endListener=listener; // strong reference for the entire server session
     }
 
-    private static void finish(UUID battleId){
+    /** Compare actual RCT winner objects, never a guessed player name. */
+    private static boolean isRegisteredPlayerWinner(UUID battleId,Object winners) throws Exception {
+        Encounter encounter=encounters.get(battleId);
+        if(encounter==null || !(winners instanceof java.util.Collection<?> collection))return false;
+        if(registry==null)return false;
+        Object player=registry.getClass().getMethod("getById",String.class).invoke(registry,encounter.playerRegistration());
+        if(player==null)return false;
+        for(Object winner:collection)if(winner==player || player.equals(winner))return true;
+        return false;
+    }
+
+    private static void finish(UUID battleId,boolean confirmedWin,MinecraftServer server){
         Encounter encounter=encounters.remove(battleId);
+        if(encounter!=null && confirmedWin) {
+            try {
+                TrainerProgression.recordVictory(server,encounter.playerUuid(),encounter.trainerId());
+                CobbleTrainers.LOGGER.info("[RCT PROGRESS] VICTORY player={} trainer={} battle={}",
+                    encounter.playerUuid(),encounter.trainerId(),battleId);
+                ServerPlayerEntity winner=server.getPlayerManager().getPlayer(encounter.playerUuid());
+                if(winner!=null)winner.sendMessage(Text.literal("Trainer defeated: "+encounter.trainerId()+". New challenges may be unlocked."),false);
+            }catch(Exception ex){CobbleTrainers.LOGGER.error("[RCT PROGRESS] Victory could not be saved; unlock NOT granted",ex);}
+        }
+        cleanup(battleId,encounter);
+    }
+    private static void finish(UUID battleId){
+        // Recovery is not proof of victory; only release registrations.
+        cleanup(battleId,encounters.remove(battleId));
+    }
+    private static void cleanup(UUID battleId,Encounter encounter){
         missingChecks.remove(battleId);
         if(encounter==null)return; // ignore battles belonging to TBCS or other mods
         // Only our private per-encounter registrations may be removed.
