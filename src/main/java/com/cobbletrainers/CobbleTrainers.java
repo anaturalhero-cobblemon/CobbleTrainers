@@ -50,7 +50,15 @@ public final class CobbleTrainers implements ModInitializer {
             })
             .then(CommandManager.literal("rct")
                 .then(CommandManager.literal("probe")
-                    .executes(context -> TrainerRctProbe.run(context.getSource()))))
+                    .executes(context -> TrainerRctProbe.run(context.getSource())))
+                .then(CommandManager.literal("battle")
+                    .then(CommandManager.argument("id", StringArgumentType.word())
+                        .executes(context -> TrainerRctBattle.run(context.getSource(),
+                            StringArgumentType.getString(context, "id"))))))
+            .then(CommandManager.literal("rctbattle")
+                .then(CommandManager.argument("id", StringArgumentType.word())
+                    .executes(context -> TrainerRctBattle.run(context.getSource(),
+                        StringArgumentType.getString(context, "id")))))
             .then(CommandManager.literal("trainers")
                 .then(CommandManager.literal("list")
                     .executes(context -> TrainerLibrary.list(context.getSource())))
