@@ -28,6 +28,7 @@ import java.util.UUID;
 public final class TrainerRctBattle {
     private static final int MAX_TESTS_PER_SERVER_SESSION = 4;
     private static final List<String> activeTestIds = new ArrayList<>();
+    private static boolean registryInitialized = false;
     private TrainerRctBattle() { }
 
     public static int run(ServerCommandSource source, String trainerId) {
@@ -80,6 +81,16 @@ public final class TrainerRctBattle {
             if(api==null)throw new IllegalStateException("RCT API returned no instance");
             registry=apiType.getMethod("getTrainerRegistry").invoke(api);
             if(registry==null)throw new IllegalStateException("RCT trainer registry unavailable");
+            // RCTApi.initInstance() creates a registry but does not initialize the
+            // server-scoped converters. TrainerRegistry.init(server) is mandatory
+            // before registerNPC(String, TrainerModel); without it `tmc` is null.
+            // This is our private cobbletrainers API instance, not TBCS's registry.
+            if(!registryInitialized){
+                registryType.getMethod("init",net.minecraft.server.MinecraftServer.class)
+                    .invoke(registry,player.getServer());
+                registryInitialized=true;
+                CobbleTrainers.LOGGER.info("[RCT DIRECT] Initialized CobbleTrainers RCT trainer registry");
+            }
 
             GsonBuilder builder=(GsonBuilder)apiType.getMethod("gsonBuilder").invoke(api);
             Gson gson=builder.create();
